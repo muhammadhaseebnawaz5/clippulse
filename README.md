@@ -11,22 +11,6 @@ Paste a YouTube, Twitch or Kick link (or upload a file) and ClipPulse finds the 
 9:16, adds word-by-word captions and a hook, and can post them to your connected accounts. It can also record a
 creator's live stream and clip the highlights while the stream is still running.
 
-## Sponsors
-
-ClipPulse is free and open source. Thank you to our sponsors for helping keep it that way.
-
-<a href="https://zernio.link/haziq-qasmi"><img src="web/brand/sponsor-zernio.png" alt="Zernio, ClipPulse's official sponsor: one key posts your ClipPulse clips to every platform" width="880"></a>
-
-**[Zernio](https://zernio.link/haziq-qasmi), official sponsor.** One API for posting to YouTube, Instagram, TikTok, X,
-LinkedIn and Threads. It is the recommended way to post from ClipPulse: [set it up](#posting-your-clips).
-
-<a href="https://haziqqasmi.com/sponsor/clippulse"><img src="web/brand/sponsor-you.png" alt="Your logo here: become a sponsor of ClipPulse" width="880"></a>
-
-**[Become a sponsor](https://haziqqasmi.com/sponsor/clippulse)**, or [support ClipPulse](https://haziqqasmi.com/membership) with
-any amount: it helps keep ClipPulse free, running and updated.
-
-<sub>The Zernio links on this page are referral links: signing up through them supports ClipPulse.</sub>
-
 ## This repository or clippulse.live
 
 This repository is the free, open-source ClipPulse: you run it yourself and bring your own AI key. The web version at
@@ -213,7 +197,7 @@ set it up. Both stay available, and you can use them side by side.
 
 ### Recommended: Zernio, one key for six networks
 
-[Zernio][zernio], ClipPulse's sponsor, posts to YouTube, Instagram, TikTok, X, LinkedIn and Threads through one API
+[Zernio][zernio] posts to YouTube, Instagram, TikTok, X, LinkedIn and Threads through one API
 key, so you don't have to register a developer app with each network.
 
 1. [Get a free key from Zernio][zernio]: make an account (free for 2 social accounts, no card needed) and connect the social accounts you want to post to there.

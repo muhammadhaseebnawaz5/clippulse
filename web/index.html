@@ -3850,7 +3850,6 @@ function whatsNewOnce(force, after) {   // the pop-up, once per release; `after`
   const then = () => after && after();
   if (!force) { try { if (localStorage.getItem("wn_seen") === WN_VER && !S.status?.news_always) return then(); } catch { return then(); } }
   const d = $("#formdlg"); if (d.open) return;
-  if (S.status?.zernio) return sponsorPop(d, then);
   d.innerHTML = `<form method="dialog" class="dlg wn-dlg"><div class="wn-hero"><span class="wn-k">${ic("bulb")}${esc(WN_TITLE)}</span><h2>What's new in ClipPulse</h2>
       <p>${wnList().length} big new things.</p><button class="wn-x" value="ok" aria-label="Close">${ic("x")}</button></div>
     <div class="wn-body"><div class="wn-grid">${updRows()}</div></div>
