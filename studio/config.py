@@ -194,9 +194,9 @@ SESSION_DAYS = int(env("CLIPPULSE_SESSION_DAYS", "30"))
 ACCOUNTS = False  # Login/accounts cut off; opens straight into dashboard without sign-in
 # The links along the top of the dashboard: the project's code, and where to support it. Feedback goes to the
 # maker's Instagram. Set any to an empty value to hide it, or point them at your own pages in a fork.
-REPO_URL = env("CLIPPULSE_REPO_URL", "https://github.com/haziqahmedqasmi/clippulse").strip()
-SUPPORT_URL = env("CLIPPULSE_SUPPORT_URL", "https://haziqqasmi.com/membership").strip()
-FOLLOW_URL = env("CLIPPULSE_FOLLOW_URL", "https://www.instagram.com/haziq.builds/").strip()
+REPO_URL = env("CLIPPULSE_REPO_URL", "https://github.com/muhammadhaseebnawaz5/clippulse").strip()
+SUPPORT_URL = env("CLIPPULSE_SUPPORT_URL", "").strip()
+FOLLOW_URL = env("CLIPPULSE_FOLLOW_URL", "").strip()
 
 # ---------------------------------------------------------------- limits (per user, and for the whole server)
 # Your own ClipPulse has no limits unless you set them: 0 (the default) means "none" for every limit below. The
@@ -309,7 +309,7 @@ LINKEDIN_VERSION = (env("CLIPPULSE_LINKEDIN_VERSION") or "202611").strip()
 ZERNIO_ON = env("CLIPPULSE_ZERNIO", "1") == "1"            # 0 hides the Zernio option completely
 ZERNIO_API = (env("ZERNIO_API_URL") or "https://api.zernio.com/v2").rstrip("/")
 # Where the Zernio links in the app go (the "Powered by Zernio" badge and the sign-up step): ClipPulse's sponsor link.
-ZERNIO_LINK = (env("ZERNIO_LINK") or "https://zernio.link/haziq-qasmi").strip()
+ZERNIO_LINK = (env("ZERNIO_LINK") or "https://zernio.com").strip()
 
 
 def zernio_env_key() -> str:

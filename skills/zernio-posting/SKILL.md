@@ -5,7 +5,7 @@ description: Post ClipPulse clips to YouTube, Instagram, TikTok, X, LinkedIn and
 
 # Posting ClipPulse clips through Zernio
 
-[Zernio](https://zernio.link/haziq-qasmi), ClipPulse's sponsor, posts to YouTube, Instagram, TikTok, X, LinkedIn and Threads with one API
+[Zernio](https://zernio.com) posts to YouTube, Instagram, TikTok, X, LinkedIn and Threads with one API
 key. ClipPulse uses it as its recommended way to post clips; registering your own developer apps stays available as
 the alternative.
 

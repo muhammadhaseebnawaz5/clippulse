@@ -32,7 +32,7 @@ import httpx
 
 from . import config
 
-REPO = (config.env("CLIPPULSE_UPDATE_REPO") or "haziqahmedqasmi/clippulse").strip().strip("/")
+REPO = (config.env("CLIPPULSE_UPDATE_REPO") or "muhammadhaseebnawaz5/clippulse").strip().strip("/")
 BRANCH = (config.env("CLIPPULSE_UPDATE_BRANCH") or "main").strip()
 ON = config.env("CLIPPULSE_UPDATE_CHECK", "1") != "0" and bool(re.fullmatch(r"[\w.\-]+/[\w.\-]+", REPO))
 EVERY = 60

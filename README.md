@@ -3,41 +3,9 @@
 Turn long videos and live streams into captioned vertical clips, ready to post. Free and open source: run it on
 your own computer or server, with your own AI key.
 
-> **Want the full ClipPulse, with nothing to install?** Use it at **[clippulse.live](https://clippulse.live)**. It runs in
-> your browser, the AI is included, live streams are recorded on ClipPulse's servers, and new features arrive there
-> first. [Start a free trial →](https://clippulse.live)
-
 Paste a YouTube, Twitch or Kick link (or upload a file) and ClipPulse finds the moments worth clipping, cuts them to
 9:16, adds word-by-word captions and a hook, and can post them to your connected accounts. It can also record a
 creator's live stream and clip the highlights while the stream is still running.
-
-## This repository or clippulse.live
-
-This repository is the free, open-source ClipPulse: you run it yourself and bring your own AI key. The web version at
-[clippulse.live](https://clippulse.live) is the same idea with much more done for you.
-
-| | Open source (this repository) | [clippulse.live](https://clippulse.live) |
-|---|---|---|
-| Price | Free | Free trial, then a monthly plan |
-| Setup | Python, ffmpeg and a terminal | None: sign in and paste a link |
-| AI | Your own key from an AI service | Included |
-| Live recording | Only while your computer is on | On ClipPulse's servers: your computer can be off |
-| Posting to YouTube and TikTok | Paste one [Zernio][zernio] key, or make your own developer apps | Connect your account in one click |
-| YouTube links YouTube blocks | Download the video and upload it | Extra routes that get the video for you |
-| Newest features | Added here later, and not all of them | First |
-| Updates | Update now in the dashboard | Always the latest version |
-
-Found ClipPulse through GitHub and just want clips? [clippulse.live](https://clippulse.live) is the quickest way.
-
-### The only official ClipPulse websites
-
-ClipPulse is made by [Haziq Qasmi](https://haziqqasmi.com). The only official ClipPulse websites are:
-
-- **[clippulse.live](https://clippulse.live)**, the main site
-- **[clippulse.haziqqasmi.com](https://clippulse.haziqqasmi.com)**, the older address, still in use
-
-Any other site, app or download using the ClipPulse name is not ours. Don't sign in, pay or download anything there.
-Get the open-source version only from this repository: forks and copies linked elsewhere have not been checked by us.
 
 ## What it does
 
@@ -368,5 +336,4 @@ post, and for following the terms of the sites you fetch from and post to.
 
 The licence covers the code, not the ClipPulse name or logo: see [TRADEMARKS.md](TRADEMARKS.md).
 
-<!-- Zernio's sponsor link, used by every Zernio link above. The app uses the same link (ZERNIO_LINK in studio/config.py). -->
-[zernio]: https://zernio.link/haziq-qasmi
+[zernio]: https://zernio.com
