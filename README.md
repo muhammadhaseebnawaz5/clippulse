@@ -20,9 +20,7 @@ creator's live stream and clip the highlights while the stream is still running.
 - **Several languages.** Hears English, Arabic and Russian. Captions can be translated into other languages, with fonts
   for Urdu, Hindi, Cyrillic and Vietnamese.
 - **Workspaces per creator.** Channels, clip settings, posting rules and an activity log for each creator you clip.
-- **Posting.** Paste one [Zernio][zernio] key to post to YouTube, Instagram, TikTok, X, LinkedIn and Threads, or use
-  your own developer apps. Then queue or auto-post finished clips, with spacing and daily caps (see
-  [Posting your clips](#posting-your-clips)).
+- **Posting.** Connect your own developer apps to post to YouTube, Instagram, TikTok, X, LinkedIn and Threads, and queue or auto-post finished clips, with spacing and daily caps (see [Posting your clips](#posting-your-clips)).
 - **No sign-in on your own computer.** It opens straight into the dashboard. On a shared server, switch accounts on
   (`CLIPPULSE_ACCOUNTS=1`) for email or Google sign-in and an admin dashboard.
 - **Your own AI.** Gemini, OpenAI, Grok, Groq, OpenRouter, Claude, a local model through Ollama, or anything that
@@ -154,48 +152,13 @@ Everything is set through environment variables, normally in a `.env` file next 
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: Sign in with Google, and connecting YouTube |
 | `CLIPPULSE_SMTP_*`, `CLIPPULSE_MAIL_FROM` | Optional: confirmation and password emails |
 | `CLIPPULSE_DATA` | Where videos, clips and the database are kept (default `./data`) |
-| `ZERNIO_API_KEY` | Post through Zernio with one key (see [Posting your clips](#posting-your-clips)) |
 
 `.env`, the `secrets/` folder and all user data are ignored by git. Keep keys there, never in the code.
 
 ## Posting your clips
 
-ClipPulse can post finished clips for you, by hand, on a schedule, or by itself as they are made. There are two ways to
-set it up. Both stay available, and you can use them side by side.
-
-### Recommended: Zernio, one key for six networks
-
-[Zernio][zernio] posts to YouTube, Instagram, TikTok, X, LinkedIn and Threads through one API
-key, so you don't have to register a developer app with each network.
-
-1. [Get a free key from Zernio][zernio]: make an account (free for 2 social accounts, no card needed) and connect the social accounts you want to post to there.
-2. On Zernio's **API keys** page, create a key and copy it. Zernio shows it only once.
-3. In ClipPulse, open **Settings → Connected apps**, paste it on the Zernio card and press **Connect**. ClipPulse checks
-   the key with Zernio and lists your Zernio accounts. Accounts you add or remove on Zernio later show up in ClipPulse by themselves.
-
-From then on, Zernio accounts can be picked like any other: when posting a clip, on the Schedule, and for a
-streamer's or campaign's auto-post. ClipPulse uploads the clip to Zernio, Zernio posts it, and the post shows as
-Posted with its link once it is up (or Failed, with Zernio's reason). Views are not tracked for Zernio posts; see
-them in Zernio.
-
-Good to know:
-
-- The key is checked when you save it, kept in your own data folder, and never shown again (only its last four
-  characters). With sign-in switched on, each person pastes their own key and only sees their own accounts.
-- On your own computer (sign-in off) you can put the key in `.env` instead: `ZERNIO_API_KEY=...` (or
-  `ZERNIO_API_KEY_FILE` pointing to a file with it). On a shared site the `.env` key is ignored, so nobody can post
-  to your accounts.
-- Zernio is a separate service with its own pricing, which can change; see [Zernio][zernio]. Posts to X go
-  through X's paid API, so Zernio passes X's per-post charge on. ClipPulse itself stays free, and Zernio is never
-  required.
-- `CLIPPULSE_ZERNIO=0` hides the Zernio option. `ZERNIO_LINK` sets where the Zernio links in the app go.
-- AI agents: [skills/zernio-posting/SKILL.md](skills/zernio-posting/SKILL.md) tells an agent how to post ClipPulse
-  clips through Zernio.
-
-### Alternative: your own developer apps
-
-If you would rather not use a service in between, register your own app with each network once, and people connect
-their accounts with one click. In **Settings → Connected apps**, under **Or use your own apps**, press **Set up** on
+ClipPulse can post finished clips for you, by hand, on a schedule, or by itself as they are made. Register your own app with each network once, and people connect
+their accounts with one click. In **Settings → Connected apps**, press **Set up** on
 each and follow the steps shown, or put the keys in `.env` (see [`.env.example`](.env.example) and
 [DEPLOY.md](DEPLOY.md#connecting-youtube-instagram-and-tiktok)):
 
@@ -336,4 +299,4 @@ post, and for following the terms of the sites you fetch from and post to.
 
 The licence covers the code, not the ClipPulse name or logo: see [TRADEMARKS.md](TRADEMARKS.md).
 
-[zernio]: https://zernio.com
+
