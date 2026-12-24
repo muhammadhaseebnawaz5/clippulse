@@ -1,1 +1,1 @@
-web: python -m studio.server --host 0.0.0.0 --port $PORT
+web: CLIPPULSE_HOST=0.0.0.0 CLIPPULSE_PORT=$PORT python -m studio.server
