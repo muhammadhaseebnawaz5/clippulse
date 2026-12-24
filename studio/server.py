@@ -2903,12 +2903,6 @@ def main():
     # addresses, so a copy without a web server in front needs it to connect Instagram. Servers usually get https
     # from the web server in front instead.
     tls = {"ssl_certfile": config.SSL_CERT, "ssl_keyfile": config.SSL_KEY} if config.SSL_CERT and config.SSL_KEY else {}
-    if config.env("CLIPPULSE_AUTO_RELOAD") == "1":
-        # restart by itself whenever the server code changes (pages in web/ never need a restart)
-        uvicorn.run("studio.server:app", host=config.HOST, port=config.PORT, log_level="warning", backlog=4096, reload=True,
-                    reload_dirs=[str(config.ROOT / "studio")], reload_includes=["*.py"],
-                    proxy_headers=_trust_proxy(), forwarded_allow_ips=list(_PROXY_CIDRS), **tls)
-        return
     uvicorn.run(app, host=config.HOST, port=config.PORT, log_level="warning", backlog=4096,
                 proxy_headers=_trust_proxy(), forwarded_allow_ips=list(_PROXY_CIDRS), **tls)
 
