@@ -7,7 +7,7 @@ import tempfile
 
 os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-local-")
 os.environ.update(DATABASE_URL="", CLIPPULSE_ACCOUNTS="0", CLIPPULSE_AI_PROVIDER="gemini", CLIPPULSE_AI_MODELS="", CLIPPULSE_AI_KEY="",
-                  CLIPPULSE_AI_KEY_FILE="", CLIPPULSE_AI_BASE_URL="", CLIPPULSE_PUBLIC_URL="http://127.0.0.1:8765")
+                  CLIPPULSE_AI_KEY_FILE="", CLIPPULSE_AI_BASE_URL="", GEMINI_API_KEY="", CLIPPULSE_PUBLIC_URL="http://127.0.0.1:8765")
 sys.path.insert(0, ".")
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -68,8 +68,14 @@ check("the key is saved", (r.status_code, r.json()["ready"], r.json()["models"],
 check("the key itself is never sent back", KEY in r.text or KEY in c.get("/api/ai").text or KEY in c.get("/api/status").text, False)
 check("every page now says the AI is ready", c.get("/api/status").json()["ai"], lambda x: x["ready"] and x["provider"] == "Gemini" and x["model"] == "model-a")
 check("it is kept in the data folder", json.loads((config.DATA_DIR / "ai.json").read_text())["key"], KEY)
+os.environ["GEMINI_API_KEY"] = "heroku-gemini-key"
+check("the Gemini environment key takes priority", ai.key(), "heroku-gemini-key")
 r = put({"provider": "gemini", "models": "model-c", "key": ""})
-check("saving again without typing the key keeps it", (r.status_code, r.json()["has_key"], ai.key()), (200, True, KEY))
+check("saving does not copy the environment key into local data",
+      (r.status_code, r.json()["has_key"], ai.key(), json.loads((config.DATA_DIR / "ai.json").read_text())["key"]),
+      (200, True, "heroku-gemini-key", KEY))
+os.environ["GEMINI_API_KEY"] = ""
+check("the saved key remains the fallback", ai.key(), KEY)
 check("changing service without a key is refused, and the old key is not carried over", put({"provider": "openai", "models": "m"}).status_code, 400)
 r = put({"provider": "ollama", "models": "llama"})
 check("a model on this machine needs no key", (r.status_code, r.json()["ready"], ai.key()), (200, True, ""))

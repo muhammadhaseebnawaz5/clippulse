@@ -7,7 +7,8 @@ import tempfile
 
 os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-ai-")
 os.environ["DATABASE_URL"] = ""
-os.environ.update(CLIPPULSE_AI_PROVIDER="gemini", CLIPPULSE_AI_MODELS="model-a, model-b", CLIPPULSE_AI_KEY="test-key-123456", CLIPPULSE_AI_BASE_URL="")
+os.environ.update(CLIPPULSE_AI_PROVIDER="gemini", CLIPPULSE_AI_MODELS="model-a, model-b", CLIPPULSE_AI_KEY="test-key-123456",
+                  CLIPPULSE_AI_BASE_URL="", GEMINI_API_KEY="heroku-gemini-key")
 sys.path.insert(0, ".")
 from studio import ai, auth, brain, config, ctx, db, usage  # noqa: E402
 
@@ -65,8 +66,11 @@ def use(provider, base=""):
 use("gemini")
 out, sent, wrote = ai.call("model-a", "hello", brain.SCHEMA)
 check("gemini: answer and tokens", out == [CLIP] and (sent, wrote) == (100, 30), str((out, sent, wrote)))
-check("gemini: key in the header, schema passed as is", seen[0][2].get("x-goog-api-key") == "test-key-123456"
+check("gemini: environment key in the header, schema passed as is", seen[0][2].get("x-goog-api-key") == "heroku-gemini-key"
       and seen[0][1]["generationConfig"]["responseSchema"] is brain.SCHEMA and seen[0][0].endswith("/model-a:generateContent"))
+os.environ["GEMINI_API_KEY"] = ""
+out, _sent, _wrote = ai.call("model-a", "hello", brain.SCHEMA)
+check("gemini falls back to the configured key", seen[-1][2].get("x-goog-api-key") == "test-key-123456")
 
 for name, host in (("openai", "api.openai.com"), ("xai", "api.x.ai"), ("grok", "api.x.ai"), ("groq", "api.groq.com"), ("openrouter", "openrouter.ai")):
     use(name)

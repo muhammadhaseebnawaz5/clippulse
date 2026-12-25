@@ -26,7 +26,7 @@ def main() -> int:
            # nothing outside this machine is contacted: no AI, no email, no Google sign-in
            "CLIPPULSE_SMTP_HOST": "", "CLIPPULSE_VERIFY_EMAIL": "1",   # the tests cover the confirm-your-email rule
            "GOOGLE_CLIENT_ID": "", "GOOGLE_CLIENT_SECRET": "", "GOOGLE_CLIENT_FILE": "", "PYTHONUNBUFFERED": "1",
-           "CLIPPULSE_AI_KEY": "", "CLIPPULSE_AI_KEY_FILE": "", "CLIPPULSE_AI_MODELS": "",
+           "CLIPPULSE_AI_KEY": "", "CLIPPULSE_AI_KEY_FILE": "", "GEMINI_API_KEY": "", "CLIPPULSE_AI_MODELS": "",
            "CLIPPULSE_UPLOAD_PART_MB": "5", "CLIPPULSE_MAX_UPLOAD_MB": "64"}
     log = data / "server.log"
     failed = []

@@ -88,10 +88,14 @@ def current() -> dict:
     """Provider, models, address and key: what the dashboard saved, or else what .env says."""
     d = _from_dashboard()
     p = str(d.get("provider") or config.AI_PROVIDER or "").strip().lower()
-    return {"provider": ALIASES.get(p, p),
+    p = ALIASES.get(p, p)
+    k = str(d["key"]) if d.get("provider") and "key" in d else config.ai_key()
+    if p == "gemini":
+        k = os.environ.get("GEMINI_API_KEY", "").strip() or k
+    return {"provider": p,
             "models": list(d["models"]) if d.get("provider") else list(config.AI_MODELS),
             "base_url": (str(d.get("base_url") or "") if d.get("provider") else config.AI_BASE_URL).rstrip("/"),
-            "key": str(d["key"]) if d.get("provider") and "key" in d else config.ai_key()}
+            "key": k}
 
 
 def provider() -> str:
@@ -150,7 +154,15 @@ def save(provider_id: str, model_ids, address: str = "", new_key=None) -> dict:
     if p == "custom" and not address:
         raise ValueError("A custom service needs its address, for example http://127.0.0.1:1234/v1")
     old = current()
-    k = old["key"] if new_key is None and old["provider"] == p else str(new_key or "").strip()[:400]
+    if new_key is None and old["provider"] == p:
+        k = old["key"]
+        if p == "gemini" and os.environ.get("GEMINI_API_KEY", "").strip():
+            saved = _from_dashboard()
+            saved_provider = ALIASES.get(str(saved.get("provider") or "").strip().lower(),
+                                         str(saved.get("provider") or "").strip().lower())
+            k = str(saved.get("key") or "") if saved_provider == p else ""
+    else:
+        k = str(new_key or "").strip()[:400]
     if not k and p not in NO_KEY:
         raise ValueError("Paste the key for this service.")
     with _lock:

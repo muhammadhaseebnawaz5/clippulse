@@ -81,10 +81,12 @@ check("bob media guess -> 404", b.get("/media/20260101-000000-abcdef1234/clip01.
 check("bob overview empty", b.get("/api/overview").json()["creators"], [])
 check("bob notifications are his own", b.get("/api/notifications").json()["items"], [])
 check("bob's AI usage is his own and empty", b.get("/api/usage").json()["calls_total"], 0)
-check("new user gets the tour", b.get("/api/status").json()["tour"], True)
+page = a.get("/app").text
+check("the app no longer offers or loads the tour", "Take the tour" not in page and "startTour" not in page)
+check("new user does not get the tour", b.get("/api/status").json()["tour"], False)
 b.put("/api/settings", json={"tour_done": True}, headers=ORIGIN)
-check("tour shows once", b.get("/api/status").json()["tour"], False)
-check("alice still gets her tour", a.get("/api/status").json()["tour"], True)
+check("tour stays disabled after settings change", b.get("/api/status").json()["tour"], False)
+check("tour stays disabled for every account", a.get("/api/status").json()["tour"], False)
 
 # ---- make alice an admin by hand, on the server
 check("grant unknown email fails", cli("grant", "nobody@example.com").returncode, 1)

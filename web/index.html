@@ -1334,40 +1334,7 @@ dialog[open]{animation:fadein .16s ease}
   .editor{grid-template-columns:1fr;overflow:auto}.editor video{max-height:52vh}
 }
 @media (max-width:560px){.composer-bar .btn.primary{width:100%;height:42px}.topbar #actions .btn{height:34px;padding:0 10px;font-size:13px}.topbar h1{font-size:17px}.hero{padding:40px 14px 28px}.hero h2{font-size:26px}.hint{display:none}.tiles{gap:10px}.tile{padding:14px}.two{grid-template-columns:1fr}}
-/* ---------- guided tour: dims the page, cuts a soft-moving hole around what each step talks about */
-#tour{position:fixed;inset:0;z-index:200}
-.tr-block{position:absolute;inset:0}
-.tr-dim{position:absolute;inset:0;background:rgba(20,14,11,.64);opacity:0;transition:opacity .3s ease}
-.tr-ring{position:absolute;left:0;top:0;border:2px solid var(--brand);border-radius:14px;pointer-events:none;opacity:0;transition:opacity .25s ease}
-.tr-card{position:absolute;left:0;top:0;width:400px;max-width:calc(100vw - 24px);background:#fff;border-radius:var(--r-lg);overflow:hidden;opacity:0;
-  transition:transform .5s cubic-bezier(.22,.8,.24,1),opacity .3s ease;will-change:transform}
-#tour.on .tr-dim,#tour.on .tr-card,.tr-ring.on{opacity:1}
-.tr-art{background:var(--brand-soft);margin:8px 8px 0;border-radius:var(--r);height:132px;display:grid;place-items:center;overflow:hidden}
-.tr-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:0 46px}
-.tr-chip{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:10px;background:#fff;color:var(--brand-ink);font-size:13px;font-weight:600;white-space:nowrap}
-.tr-chip svg{width:16px;height:16px;color:var(--brand-deep)}
-.tr-chip.on{background:var(--brand)}.tr-chip.on svg{color:var(--brand-ink)}
-.tr-x{position:absolute;top:16px;right:16px;width:32px;height:32px;border-radius:50%;border:0;background:#fff;color:var(--brand-ink);display:grid;place-items:center;cursor:pointer;transition:background-color .15s ease}
-.tr-x:hover{background:var(--brand-line)}
-.tr-x svg{width:14px;height:14px}
-.tr-body{padding:18px 22px 2px}
-.tr-body h2{font-size:19px;font-weight:600;color:var(--brand-ink);letter-spacing:-.01em;padding-right:0}
-.tr-body p{color:var(--dim);font-size:14px;margin-top:6px;min-height:63px}
-.tr-chips,.tr-body h2,.tr-body p{animation:tr-in .45s cubic-bezier(.22,.8,.24,1) both}
-.tr-body p{animation-delay:.05s}
-.tr-foot{display:flex;align-items:center;gap:10px;padding:14px 22px 20px}
-.tr-bar{width:64px;height:4px;border-radius:999px;background:var(--line-2);overflow:hidden;flex:none}
-.tr-bar i{display:block;height:100%;width:0;background:var(--brand-ink);border-radius:999px;transition:width .5s cubic-bezier(.22,.8,.24,1)}
-.tr-n{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
-.tr-grow{flex:1}
-.tr-back{width:40px;height:40px;border-radius:var(--r);border:0;background:var(--muted);color:var(--brand-ink);display:grid;place-items:center;cursor:pointer;flex:none;transition:background-color .15s ease,opacity .2s ease}
-.tr-back svg{transform:rotate(180deg)}
-.tr-back:hover{background:#E2E8F0}
-.tr-back[disabled]{opacity:0;pointer-events:none}
-.tr-foot .btn{height:40px;padding:0 16px}
-@keyframes tr-in{from{opacity:0;transform:translateY(6px)}}
-@media (max-width:700px){.tr-art{height:92px}.tr-chips{gap:6px;padding:0 42px}.tr-chip{height:30px;font-size:12px;padding:0 10px}.tr-body{padding:14px 18px 0}.tr-body h2{font-size:17px}.tr-body p{min-height:0}.tr-foot{padding:12px 18px 16px}}
-@media (max-height:700px){.tr-art{display:none}.tr-body{padding-top:20px}.tr-body h2{padding-right:44px}.tr-x{background:var(--muted)}}
+
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:640px){
   main#main{overflow-x:hidden}
@@ -3050,128 +3017,7 @@ function askOpts(title, text, {ok = "Confirm", danger = false, checks = [], radi
 const nClips = j => (j?.clips || []).filter(c => c.status !== "dropped").length;
 const plural2 = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-/* ============================================================ guided tour */
-function startTour() {
-  if ($("#tour")) return;
-  closePops();
-  if (S.view !== "overview") go("overview");
-  // sel: what the step points at.  side: it lives in the sidebar (opened for the step on phones).  dock: where the card sits on phones.
-  const steps = [
-    {t: "Welcome to ClipPulse", x: `Long videos and live streams go in, captioned vertical clips come out. Here is a quick look around.`,
-     chips: [["link", "Paste a link"], ["scissors", "Get clips", 1], ["radio", "Live streams"]]},
-    {t: "Start with any video", x: "Paste a YouTube, Twitch or Kick link, or upload a file. ClipPulse finds the best moments and makes each one a captioned short.",
-     sel: "#addform", dock: "bottom", chips: [["link", "Paste a link"], ["up", "Upload"], ["scissors", "Make clips", 1]]},
-    {t: "Streamers", x: "See who is live right now and the biggest names. Press Start clipping live, or save a streamer and ClipPulse clips them every time they go live.",
-     sel: '#nav [data-v="discover"]', side: 1, dock: "bottom", chips: [["radio", "Live now", 1], ["plus", "Save"], ["scissors", "Auto-clip"]]},
-    {t: "Campaigns", x: "Clipping for a paid campaign? Add its logo, hashtags and rules once, and every new clip follows them.",
-     sel: '#nav [data-v="campaigns"]', side: 1, dock: "bottom", chips: [["coins", "Campaigns", 1], ["sliders", "Rules"], ["check", "Every clip"]]},
-    {t: "Your creators", x: "Each streamer gets a workspace with their channels, settings and clips. ClipPulse can record them whenever they go live.",
-     sel: '#nav [data-act="newcreator"]', side: 1, dock: "bottom", chips: [["plusc", "New creator", 1], ["radio", "Auto-record"]]},
-    {t: "Every video in one place", x: "All videos holds everything you have made. Open one to trim clips, change captions or download them.",
-     sel: '#nav [data-v="library"]', side: 1, dock: "bottom", chips: [["film", "All videos", 1], ["sliders", "Edit"], ["down", "Download"]]},
-    {t: "The AI picks the moments", x: "This shows which AI this server uses and how much it has worked today. Open it to see what the AI was used for.",
-     sel: "#foot .ai-card", side: 1, dock: "top", chips: [["bolt", "AI", 1], ["chart", "See usage"]]},
-    {t: "Your account and alerts", x: "The bell tells you when clips are ready or a recording ends. Settings, just above, is where you connect the accounts you post to.",
-     sel: "#foot .me", side: 1, dock: "top", chips: [["bell", "Notifications", 1], ["cog", "Settings"], ["plug", "Connect accounts"]]},
-    {t: "You're ready to clip", x: "Paste your first link and press Make clips.",
-     chips: [["link", "Paste a link"], ["scissors", "Make clips", 1]]}];
 
-  const root = document.createElement("div"); root.id = "tour";
-  root.innerHTML = `<div class="tr-block"></div><div class="tr-dim"></div><div class="tr-ring"></div>
-    <section class="tr-card" role="dialog" aria-modal="true" aria-labelledby="trT" aria-describedby="trP">
-      <div class="tr-art"><div class="tr-chips"></div></div>
-      <button class="tr-x" data-tour="close" aria-label="Close the tour">${ic("x")}</button>
-      <div class="tr-body"><h2 id="trT"></h2><p id="trP"></p></div>
-      <div class="tr-foot"><span class="tr-bar"><i></i></span><span class="tr-n"></span><span class="tr-grow"></span>
-        <button class="tr-back" data-tour="back" aria-label="Back">${ic("arrowr")}</button><button class="btn primary" data-tour="next"></button></div></section>`;
-  document.body.append(root);
-  const dim = $(".tr-dim", root), ring = $(".tr-ring", root), card = $(".tr-card", root), main = $("#main"), app = $("#app");
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const cur = {x: innerWidth / 2, y: innerHeight / 2, w: 0, h: 0};
-  let i = 0, raf = 0, snap = true, lastPos = "", saved = false, closed = false;
-  const again = el => { el.style.animation = "none"; el.offsetWidth; el.style.animation = ""; };
-  const rectOf = () => { const el = steps[i].sel && $(steps[i].sel); if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 ? r : null; };
-
-  function placeCard(r, W, H) {
-    const cw = card.offsetWidth, ch = card.offsetHeight, m = 12, gap = 18, fit = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-    let x = (W - cw) / 2, y = (H - ch) / 2;                                          // no target: the middle of the screen
-    if (r && W < 700) y = steps[i].dock === "top" ? m : H - ch - m;                  // phones: docked away from the target
-    else if (r) {
-      const midY = fit(r.top + r.height / 2 - ch / 2, m, H - ch - m), midX = fit(r.left + r.width / 2 - cw / 2, m, W - cw - m);
-      if (r.right + gap + cw <= W - m) { x = r.right + gap; y = midY; }              // beside it
-      else if (r.left - gap - cw >= m) { x = r.left - gap - cw; y = midY; }
-      else if (r.bottom + gap + ch <= H - m) { x = midX; y = r.bottom + gap; }       // under it
-      else if (r.top - gap - ch >= m) { x = midX; y = r.top - gap - ch; }            // over it
-      else { x = midX; y = r.top + r.height / 2 < H / 2 ? H - ch - m : m; }          // no room: the end that covers least of it
-    }
-    const pos = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0)`;
-    if (pos !== lastPos) { card.style.transform = lastPos = pos; }
-  }
-
-  function tick() {
-    const W = innerWidth, H = innerHeight, r = rectOf(), pad = 6;
-    let want = {x: W / 2, y: H / 2, w: 0, h: 0};
-    if (r) { const x0 = Math.max(4, r.left - pad), y0 = Math.max(4, r.top - pad);
-      want = {x: x0, y: y0, w: Math.max(0, Math.min(W - 4, r.right + pad) - x0), h: Math.max(0, Math.min(H - 4, r.bottom + pad) - y0)}; }
-    const k = snap || still ? 1 : 0.16;                                              // ease toward the target a little every frame
-    for (const p of "xywh") { cur[p] += (want[p] - cur[p]) * k; if (Math.abs(want[p] - cur[p]) < 0.3) cur[p] = want[p]; }
-    const {x, y, w, h} = cur, rad = Math.min(14, w / 2, h / 2);
-    const hole = w > 1 && h > 1 ? `M${x + rad} ${y}H${x + w - rad}A${rad} ${rad} 0 0 1 ${x + w} ${y + rad}V${y + h - rad}A${rad} ${rad} 0 0 1 ${x + w - rad} ${y + h}H${x + rad}A${rad} ${rad} 0 0 1 ${x} ${y + h - rad}V${y + rad}A${rad} ${rad} 0 0 1 ${x + rad} ${y}Z` : "";
-    dim.style.clipPath = `path(evenodd, "M0 0H${W}V${H}H0Z ${hole}")`;
-    ring.style.transform = `translate3d(${x - 2}px,${y - 2}px,0)`; ring.style.width = w + 4 + "px"; ring.style.height = h + 4 + "px";
-    ring.classList.toggle("on", !!r && w > 8);
-    placeCard(r, W, H);
-    snap = false;
-  }
-  const loop = () => { if (closed) return; tick(); raf = requestAnimationFrame(loop); };
-
-  function show(first) {
-    const s = steps[i], last = i === steps.length - 1;
-    app.classList.toggle("open", !!s.side && innerWidth <= 900);                     // phones: slide the sidebar in for its steps
-    const chips = $(".tr-chips", root);
-    chips.innerHTML = s.chips.map(([icon, label, on]) => `<span class="tr-chip ${on ? "on" : ""}">${ic(icon)}${esc(label)}</span>`).join("");
-    $("#trT").textContent = s.t; $("#trP").textContent = s.x;
-    if (!first) [chips, $("#trT"), $("#trP")].forEach(again);
-    $(".tr-bar i", root).style.width = (i + 1) / steps.length * 100 + "%";
-    $(".tr-n", root).textContent = `${i + 1} of ${steps.length}`;
-    $(".tr-back", root).disabled = i === 0;
-    const next = $('[data-tour="next"]', root); next.innerHTML = last ? "Start clipping" : `Next${ic("arrowr")}`; next.focus({preventScroll: true});
-    const el = s.sel && $(s.sel);
-    if (el && main.contains(el)) {                                                   // scroll only when it is cut off, and only as far as needed
-      const r = el.getBoundingClientRect(), phone = innerWidth < 700, room = card.offsetHeight + 26;   // on phones the docked card takes its end of the screen
-      const top = Math.max(main.getBoundingClientRect().top + $(".topbar").offsetHeight + 14, phone && s.dock === "top" ? room : 0);
-      const bottom = innerHeight - (phone && s.dock !== "top" ? room : 14);
-      const by = r.top < top ? r.top - top : r.bottom > bottom ? Math.min(r.bottom - bottom, r.top - top) : 0;
-      if (Math.abs(by) > 1) main.scrollBy({top: by, behavior: still ? "auto" : "smooth"});
-    } else if (el) el.scrollIntoView({block: "nearest"});
-    tick();
-  }
-  function close() {
-    if (closed) return; closed = true;
-    cancelAnimationFrame(raf); removeEventListener("keydown", keys, true); removeEventListener("resize", tick);
-    app.classList.remove("open"); root.classList.remove("on"); ring.classList.remove("on");
-    setTimeout(() => root.remove(), 300);
-    if (!saved) { saved = true; S.status.tour = false; send("/api/settings", {tour_done: true}, "PUT").catch(() => {}); }
-    if (S.view === "overview") $("#url")?.focus({preventScroll: true});
-  }
-  const move = by => { const n = i + by; if (n < 0) return; if (n >= steps.length) return close(); i = n; show(); };
-  function keys(e) {
-    if (e.key === "Escape") close(); else if (e.key === "ArrowRight") move(1); else if (e.key === "ArrowLeft") move(-1);
-    else if (e.key === "Tab") { const f = $$("button:not([disabled])", card), at = f.indexOf(document.activeElement);   // keep the keyboard inside the card
-      f[(at + (e.shiftKey ? -1 : 1) + f.length) % f.length]?.focus(); }
-    else if (e.key === "Enter" || e.key === " ") return;                             // the focused button handles these
-    else return;
-    e.preventDefault(); e.stopPropagation();
-  }
-  root.addEventListener("click", e => { e.stopPropagation(); const b = e.target.closest("[data-tour]"); if (!b) return;
-    b.dataset.tour === "close" ? close() : move(b.dataset.tour === "back" ? -1 : 1); });
-  addEventListener("keydown", keys, true); addEventListener("resize", tick);
-  card.style.transition = "opacity .3s ease";                                        // the first placement appears in place, later ones glide
-  show(true);
-  requestAnimationFrame(() => { root.classList.add("on"); requestAnimationFrame(() => { card.style.transition = ""; }); });
-  setTimeout(() => root.classList.add("on"), 60);                                    // also when the tab is in the background
-  loop();
-}
 
 /* ============================================================ state */
 const S = {status:{styles:{}, layouts:{}}, jobs:[], creators:[], accounts:[], overview:null, settings:null,
@@ -3367,7 +3213,7 @@ function openAcct() {
   const u = S.status.user;
   const on = S.status.accounts !== false;
   p.innerHTML = `${on ? `<div class="who2"><b>${esc(u.name)}</b><span>${esc(u.email)}</span></div>` : ""}
-    <button data-act="go" data-v="usage">${ic("bulb")}AI</button><button data-act="tour">${ic("play")}Take the tour</button>${S.status.links?.support ? `<a class="pop-a" href="${esc(S.status.links.support)}" target="_blank" rel="noopener">${ic("heart")}Support ClipPulse</a>` : ""}${S.status.links?.follow ? `<button data-act="feedback">${ic("bulb")}Send feedback</button>` : ""}
+    <button data-act="go" data-v="usage">${ic("bulb")}AI</button>${S.status.links?.support ? `<a class="pop-a" href="${esc(S.status.links.support)}" target="_blank" rel="noopener">${ic("heart")}Support ClipPulse</a>` : ""}${S.status.links?.follow ? `<button data-act="feedback">${ic("bulb")}Send feedback</button>` : ""}
     ${on ? `<button class="danger" data-act="logout">${ic("signout")}Sign out</button>` : ""}`;
   openPop(p, $("[data-act=acctmenu]"));
 }
@@ -5403,7 +5249,7 @@ function tipMark(id) {
 function tipPost(list) {
   S.postTipList = list;
   S.postTipT ||= setInterval(() => { if (!document.hidden && !S.postTipShown) tipPost(S.postTipList); }, 1200);   // its clip may only scroll into view later
-  if (S.postTipShown || !S.status || !S.accounts || $(".live-tip") || S.status.tour || $("#tour") || $("dialog[open]")) return;
+  if (S.postTipShown || !S.status || !S.accounts || $(".live-tip") || $("dialog[open]")) return;
   if (postSoon() || S.accounts.length || tipSeen().includes("postclip")) return;
   let cid = "", jid = "";
   for (const j of list) {
@@ -5458,7 +5304,7 @@ function tipPost(list) {
     }
     for (const k of ["lefty", "below", "above", "on"]) t.classList.toggle(k, k === at);
     t.style.left = left + "px"; t.style.top = top + "px";
-    t.style.visibility = r.bottom < 80 || r.top > innerHeight - 80 || $("dialog[open]") || $("#tour") ? "hidden" : "";
+    t.style.visibility = r.bottom < 80 || r.top > innerHeight - 80 || $("dialog[open]") ? "hidden" : "";
     requestAnimationFrame(follow);
   };
   document.body.append(t); follow();
@@ -9614,7 +9460,6 @@ document.addEventListener("click", async e => {
       catch (e) { toast(e.message, "bad"); }
       b.disabled = false; return;
     }
-    if (a === "tour") return startTour();
     if (a === "whatsnew") return go("updates");
     if (a.startsWith("tpl") || a === "gotpls" || a === "cbopts" || a === "cbsave") return tplAct(a, d);
     if (a === "cdremake") { const v = $("#cd_tpl")?.value; if (!v) return;
@@ -9860,9 +9705,7 @@ $("#main").addEventListener("scroll", () => $(".topbar").classList.toggle("stuck
     if (link) { sessionStorage.removeItem("clippulse_link"); go("overview"); $("#url").value = link; onLink($("#url")); $("#url").focus(); toast("Your link is ready. Press Make clips.", "ok"); }
   } catch {}
   loop();
-  const firstTour = () => { if (S.status.tour && !$("#formdlg").open) setTimeout(startTour, 400); };   // once, the first time someone signs in
-  // On opening: what's new first, once per release; once it is closed, the tour for new accounts
-  setTimeout(() => whatsNewOnce(false, firstTour), 700);
+  setTimeout(() => whatsNewOnce(false), 700);
   checkNew(true);
   if (!S.cp.rows) loadCampaigns();          // for the count beside Campaigns in the sidebar
   Promise.all([loadMyCamps(), loadTpls()]).then(() => { drawShell(); drawCampBar(); if (S.view === "campaigns") drawCampView(); if (creator() && S.ctab === "campaign") drawCreatorForm(); if ($("#add")) drawAdd(S.view === "overview" ? "hero" : "compact"); });

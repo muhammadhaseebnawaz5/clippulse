@@ -89,12 +89,14 @@ ClipPulse needs a chat model that can return JSON. The easy way is in the dashbo
 service, paste your key, press **Find models** to choose from the service's own list, then **Save and test**. The
 key is kept in the data folder on your machine and is never shown again.
 
-If you prefer a file (or run a server), the same three things can go in `.env`. What is saved in the dashboard wins:
+If you prefer a file (or run a server), settings can go in `.env`. For Gemini, `GEMINI_API_KEY` takes precedence over
+the dashboard key and stays available across dyno restarts. If it is unset, the existing dashboard/`CLIPPULSE_AI_KEY`
+behavior applies:
 
 ```ini
 CLIPPULSE_AI_PROVIDER=gemini
 CLIPPULSE_AI_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite
-CLIPPULSE_AI_KEY=your-key-here
+GEMINI_API_KEY=your-key-here
 ```
 
 **Which Gemini model.** Older models may be refused for new keys: on the **AI** page, press **Find models** to see what
