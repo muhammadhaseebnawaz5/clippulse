@@ -13,6 +13,12 @@ import soundfile as sf
 from . import config
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+YOUTUBE_COOKIE_FILE = Path("/tmp/cookies.txt")
+
+
+def yt_dlp_cookie_options() -> dict:
+    """Use the deployment-provided YouTube cookies when their file is present."""
+    return {"cookiefile": str(YOUTUBE_COOKIE_FILE)} if YOUTUBE_COOKIE_FILE.is_file() else {}
 
 # ---------------------------------------------------------------- when YouTube refuses this server
 # YouTube sometimes refuses a server's downloads altogether ("sign in to confirm you're not a bot"). It is a
@@ -159,6 +165,7 @@ def _ydl(opts):
     return yt_dlp.YoutubeDL({"noplaylist": True, "quiet": True, "no_warnings": True, "logger": _Quiet(),
                              "extract_flat": "in_playlist", "playlistend": 1, "socket_timeout": 20,
                              "concurrent_fragment_downloads": 4, "js_runtimes": _js_runtimes(),
+                             **yt_dlp_cookie_options(),
                              # Windows can briefly lock a just-finished file (antivirus, OneDrive), so renaming it
                              # failed with "[WinError 5] Access is denied": the downloader now waits and tries again.
                              "file_access_retries": 10, **opts})

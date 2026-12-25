@@ -9,6 +9,7 @@ secrets/
 *client_secret*.json
 data/
 storage.json
+cookies.txt
 *.db
 *.db-wal
 *.db-shm

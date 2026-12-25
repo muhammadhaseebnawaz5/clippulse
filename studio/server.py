@@ -89,6 +89,14 @@ def whats_new_page():
 
 @app.on_event("startup")
 def _startup():
+    youtube_cookies = os.environ.get("YOUTUBE_COOKIES")
+    if youtube_cookies is not None:
+        media.YOUTUBE_COOKIE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        media.YOUTUBE_COOKIE_FILE.write_text(youtube_cookies, encoding="utf-8")
+        try:
+            os.chmod(media.YOUTUBE_COOKIE_FILE, 0o600)
+        except OSError:
+            pass
     db.init()
     if config.RELEASE_NOTICE:
         threading.Thread(target=_tell_release, daemon=True).start()
