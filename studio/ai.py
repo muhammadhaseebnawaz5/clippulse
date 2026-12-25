@@ -1,5 +1,6 @@
 """Talking to the AI service. You bring your own key, and choose the service and model in the dashboard
-(the AI page) or in .env. What is saved from the dashboard is kept in ai.json in the data folder and wins.
+(the AI page) or in .env. What is saved from the dashboard is kept in ai.json in the data folder; GEMINI_API_KEY
+takes priority for Gemini.
 
     CLIPPULSE_AI_PROVIDER   gemini | openai | xai | groq | openrouter | anthropic | ollama | custom
     CLIPPULSE_AI_MODELS     one or more model ids, comma separated, tried in this order
@@ -85,12 +86,12 @@ def _from_dashboard() -> dict:
 
 
 def current() -> dict:
-    """Provider, models, address and key: what the dashboard saved, or else what .env says."""
+    """Provider, models, address and key; GEMINI_API_KEY is authoritative for Gemini."""
     d = _from_dashboard()
     p = str(d.get("provider") or config.AI_PROVIDER or "").strip().lower()
     p = ALIASES.get(p, p)
     k = str(d["key"]) if d.get("provider") and "key" in d else config.ai_key()
-    if p == "gemini" and not d.get("ignore_gemini_env"):
+    if p == "gemini":
         k = os.environ.get("GEMINI_API_KEY", "").strip() or k
     return {"provider": p,
             "models": list(d["models"]) if d.get("provider") else list(config.AI_MODELS),
@@ -180,14 +181,12 @@ def save(provider_id: str, model_ids, address: str = "", new_key=None) -> dict:
 
 
 def remove_key() -> dict:
-    """Forget the saved key and suppress the Gemini environment key until the settings are saved again."""
+    """Forget the saved key; an environment-provided Gemini key remains available."""
     c = current()
     with _lock:
         f = _file()
         tmp = f.with_suffix(".tmp")
         data = {"provider": c["provider"], "models": c["models"], "base_url": c["base_url"], "key": ""}
-        if c["provider"] == "gemini" and os.environ.get("GEMINI_API_KEY", "").strip():
-            data["ignore_gemini_env"] = True
         tmp.write_text(json.dumps(data), encoding="utf-8")
         tmp.replace(f)
         _saved["at"] = None

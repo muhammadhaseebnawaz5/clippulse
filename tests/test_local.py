@@ -83,10 +83,13 @@ os.environ["GEMINI_API_KEY"] = "heroku-gemini-key"
 r = put({"provider": "gemini", "models": "model-d", "key": ""})
 check("an environment key lets Gemini be selected without a typed key", (r.status_code, r.json()["ready"], ai.key()),
       (200, True, "heroku-gemini-key"))
+check("AI settings report the environment key as active",
+      (c.get("/api/ai").json()["has_key"], c.get("/api/ai").json()["key_hint"], c.get("/api/ai").json()["ready"]),
+      (True, "-key", True))
 r = c.delete("/api/ai/key", headers=ORIGIN)
-check("Remove clears backend state and suppresses the environment key",
+check("Remove clears the saved key but keeps the environment key active",
       (r.status_code, r.json()["has_key"], ai.key(), json.loads((config.DATA_DIR / "ai.json").read_text())),
-      (200, False, "", {"provider": "gemini", "models": ["model-d"], "base_url": "", "key": "", "ignore_gemini_env": True}))
+      (200, True, "heroku-gemini-key", {"provider": "gemini", "models": ["model-d"], "base_url": "", "key": ""}))
 r = put({"provider": "gemini", "models": "model-e", "key": ""})
 check("saving with the environment key after Remove succeeds", (r.status_code, r.json()["ready"], ai.key()),
       (200, True, "heroku-gemini-key"))
