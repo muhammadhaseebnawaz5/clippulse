@@ -79,6 +79,17 @@ check("the saved key remains the fallback", ai.key(), KEY)
 check("changing service without a key is refused, and the old key is not carried over", put({"provider": "openai", "models": "m"}).status_code, 400)
 r = put({"provider": "ollama", "models": "llama"})
 check("a model on this machine needs no key", (r.status_code, r.json()["ready"], ai.key()), (200, True, ""))
+os.environ["GEMINI_API_KEY"] = "heroku-gemini-key"
+r = put({"provider": "gemini", "models": "model-d", "key": ""})
+check("an environment key lets Gemini be selected without a typed key", (r.status_code, r.json()["ready"], ai.key()),
+      (200, True, "heroku-gemini-key"))
+r = c.delete("/api/ai/key", headers=ORIGIN)
+check("Remove clears backend state and suppresses the environment key",
+      (r.status_code, r.json()["has_key"], ai.key(), json.loads((config.DATA_DIR / "ai.json").read_text())),
+      (200, False, "", {"provider": "gemini", "models": ["model-d"], "base_url": "", "key": "", "ignore_gemini_env": True}))
+r = put({"provider": "gemini", "models": "model-e", "key": ""})
+check("saving with the environment key after Remove succeeds", (r.status_code, r.json()["ready"], ai.key()),
+      (200, True, "heroku-gemini-key"))
 
 
 # ---- finding models and testing, with the network replaced

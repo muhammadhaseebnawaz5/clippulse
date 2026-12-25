@@ -9101,7 +9101,7 @@ document.addEventListener("click", async e => {
     if (a === "airemove") {
       if (!await ask("Remove your AI key?", "ClipPulse can't make clips or record until you add a key again.", "Remove", true)) return;
       b.disabled = true;
-      await api("/api/ai/key", {method: "DELETE"});
+      S.ai = await api("/api/ai/key", {method: "DELETE"});
       S.status = await api("/api/status"); drawShell(); await drawAiKey(); loadUsage();
       return toast("Key removed.", "ok");
     }

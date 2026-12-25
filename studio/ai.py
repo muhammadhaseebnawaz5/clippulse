@@ -90,7 +90,7 @@ def current() -> dict:
     p = str(d.get("provider") or config.AI_PROVIDER or "").strip().lower()
     p = ALIASES.get(p, p)
     k = str(d["key"]) if d.get("provider") and "key" in d else config.ai_key()
-    if p == "gemini":
+    if p == "gemini" and not d.get("ignore_gemini_env"):
         k = os.environ.get("GEMINI_API_KEY", "").strip() or k
     return {"provider": p,
             "models": list(d["models"]) if d.get("provider") else list(config.AI_MODELS),
@@ -154,16 +154,17 @@ def save(provider_id: str, model_ids, address: str = "", new_key=None) -> dict:
     if p == "custom" and not address:
         raise ValueError("A custom service needs its address, for example http://127.0.0.1:1234/v1")
     old = current()
+    gemini_env_key = os.environ.get("GEMINI_API_KEY", "").strip() if p == "gemini" else ""
     if new_key is None and old["provider"] == p:
         k = old["key"]
-        if p == "gemini" and os.environ.get("GEMINI_API_KEY", "").strip():
+        if gemini_env_key:
             saved = _from_dashboard()
             saved_provider = ALIASES.get(str(saved.get("provider") or "").strip().lower(),
                                          str(saved.get("provider") or "").strip().lower())
             k = str(saved.get("key") or "") if saved_provider == p else ""
     else:
         k = str(new_key or "").strip()[:400]
-    if not k and p not in NO_KEY:
+    if not k and p not in NO_KEY and not gemini_env_key:
         raise ValueError("Paste the key for this service.")
     with _lock:
         f = _file()
@@ -179,12 +180,15 @@ def save(provider_id: str, model_ids, address: str = "", new_key=None) -> dict:
 
 
 def remove_key() -> dict:
-    """Forget the key. The service and model stay chosen; an empty key is saved, so one in .env isn't used either."""
+    """Forget the saved key and suppress the Gemini environment key until the settings are saved again."""
     c = current()
     with _lock:
         f = _file()
         tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"provider": c["provider"], "models": c["models"], "base_url": c["base_url"], "key": ""}), encoding="utf-8")
+        data = {"provider": c["provider"], "models": c["models"], "base_url": c["base_url"], "key": ""}
+        if c["provider"] == "gemini" and os.environ.get("GEMINI_API_KEY", "").strip():
+            data["ignore_gemini_env"] = True
+        tmp.write_text(json.dumps(data), encoding="utf-8")
         tmp.replace(f)
         _saved["at"] = None
         _checked.clear()
