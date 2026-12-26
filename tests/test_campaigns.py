@@ -2,7 +2,7 @@
 changed shape or can't be reached gives a plain message. Their site is replaced by a stand-in page here."""
 import json, os, sys, tempfile
 os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-camps-")
-os.environ.update(DATABASE_URL="", CLIPPULSE_VERIFY_EMAIL="0")
+os.environ.update(DATABASE_URL="", CLIPPULSE_VERIFY_EMAIL="0", CLIPPULSE_PUBLIC_URL="https://clips.example.com")
 sys.path.insert(0, ".")
 from fastapi.testclient import TestClient   # noqa: E402
 from studio import auth, campaigns, creators, ctx, db, discover, server   # noqa: E402

@@ -2,8 +2,8 @@
 runs as the app's own child. A stream that drops and comes back is one recording on one clock, the audio files
 are deleted as they are transcribed, and when the stream ends the recording wraps up by itself.
 
-The "stream" is a tone rising 10 Hz every second, in two files (before and after the drop); the stand-in speech
-model reports the second each piece of audio is from, as in test_recorder_restart.py."""
+The "stream" is a tone rising 10 Hz every second, in two files (before and after the drop); the stand-in Groq
+transcriber reports the second each piece of audio is from, as in test_recorder_restart.py."""
 import os, subprocess, sys, tempfile, threading, time
 os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-reclocal-")
 os.environ.update(DATABASE_URL="", CLIPPULSE_RECORDER="0", CLIPPULSE_VERIFY_EMAIL="0")
@@ -72,7 +72,6 @@ def start(jid, cmd, cwd):
 
 
 transcribe.transcribe = hear
-transcribe.model_ready = lambda: True      # the stand-in above is the speech model here
 capture.start = start
 live.resolve = resolve
 live.Session._ai_check = lambda self, window=None, why=None: None

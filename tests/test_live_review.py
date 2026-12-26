@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 temp = Path(tempfile.mkdtemp(prefix="pc-review-"))
-os.environ.update(CLIPPULSE_DATA=str(temp / "data"), DATABASE_URL="", CLIPPULSE_ACCOUNTS="0", CLIPPULSE_FETCH_MODEL="0",
+os.environ.update(CLIPPULSE_DATA=str(temp / "data"), DATABASE_URL="", CLIPPULSE_ACCOUNTS="0",
                   CLIPPULSE_UPDATE_CHECK="0")
 sys.path.insert(0, ".")
 from PIL import Image   # noqa: E402

@@ -2,7 +2,7 @@
 recording from 0:00. The same recording carries on: what was recorded before the stop is taken in, the stream is
 recorded again into the same recording, and its clock, transcript and clips continue.
 
-The "stream" is a tone rising 10 Hz every second; the stand-in speech model reports the second each piece of audio
+The "stream" is a tone rising 10 Hz every second; the stand-in Groq transcriber reports the second each piece of audio
 is from, as in test_recorder_local.py."""
 import copy, json, os, subprocess, sys, tempfile, threading, time
 os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-resume-")
@@ -70,7 +70,6 @@ def start(jid, cmd, cwd):
 
 
 transcribe.transcribe = hear
-transcribe.model_ready = lambda: True
 capture.start = start
 live.resolve = resolve
 live.Session._ai_check = lambda self, window=None, why=None: None

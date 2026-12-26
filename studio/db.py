@@ -53,6 +53,9 @@ usage = sa.Table(                                                             # 
     sa.Column("tokens_in", sa.Integer, nullable=False, server_default="0"),   # text sent to the AI
     sa.Column("tokens_out", sa.Integer, nullable=False, server_default="0"),  # text it wrote back
     sa.Column("purpose", sa.String(60), nullable=False),
+    sa.Column("provider", sa.String(20), nullable=False, server_default=""),
+    sa.Column("model", sa.String(120), nullable=False, server_default=""),
+    sa.Column("task", sa.String(30), nullable=False, server_default=""),
     sa.Column("creator", sa.String(80)),
     sa.Column("place", sa.String(200)),
     sa.Index("usage_user_t", "user_id", "t"),
@@ -114,6 +117,11 @@ admin_log = sa.Table(                                                         # 
 
 def init():
     meta.create_all(engine)
+    columns = {column["name"] for column in sa.inspect(engine).get_columns("usage")}
+    with engine.begin() as conn:
+        for name, kind in (("provider", "VARCHAR(20)"), ("model", "VARCHAR(120)"), ("task", "VARCHAR(30)")):
+            if name not in columns:
+                conn.execute(sa.text(f"ALTER TABLE usage ADD COLUMN {name} {kind} NOT NULL DEFAULT ''"))
 
 
 def now() -> float:

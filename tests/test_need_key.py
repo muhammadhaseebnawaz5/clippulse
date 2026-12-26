@@ -2,8 +2,8 @@
 and a model list only offers models the key can use. Runs against the code directly, with its own empty data folder."""
 import os, sys, tempfile
 os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-needkey-")
-os.environ.update(DATABASE_URL="", CLIPPULSE_ACCOUNTS="0", CLIPPULSE_PUBLIC_URL="http://127.0.0.1:8765", CLIPPULSE_AI_KEY="",
-                  CLIPPULSE_AI_KEY_FILE="", CLIPPULSE_AI_MODELS="", CLIPPULSE_AI_PROVIDER="", CLIPPULSE_UPDATE_CHECK="0")
+os.environ.update(DATABASE_URL="", CLIPPULSE_ACCOUNTS="0", CLIPPULSE_PUBLIC_URL="http://127.0.0.1:8765",
+                  CLIPPULSE_AI_MODELS="", GEMINI_API_KEY="", GROQ_API_KEY="", CLIPPULSE_UPDATE_CHECK="0")
 sys.path.insert(0, ".")
 from unittest.mock import patch
 
@@ -80,16 +80,19 @@ check("retired and paid-only models are left out, busy ones stay", found, ["gemi
 # ---- a busy model (HTTP 503) is said in plain words and is not a broken key
 busy = ai.AIError('HTTP 503 { "error": { "status": "UNAVAILABLE" } }')
 check("a busy model is explained without the raw answer", ("very busy" in ai.explain(busy), "{" in ai.explain(busy)), (True, False))
-with patch.object(ai, "ready", return_value=True), patch.object(ai, "models", return_value=["m1"]), \
+with patch.object(ai, "analysis_ready", return_value=True), patch.object(ai, "models", return_value=["m1"]), \
         patch.object(ai, "call", side_effect=busy), patch("time.sleep"):
     got = ai.test()
 check("Save and test treats it as busy, not failed", (got["ok"], got["busy"], ai.problem["text"]), (True, True, ""))
 
 # ---- the saved key can be removed, and then nothing starts
-c.put("/api/ai", json={"provider": "gemini", "models": "gemini-3.5-flash-lite", "key": "k" * 30}, headers=H)
-check("a key was saved", c.get("/api/ai", headers=H).json()["has_key"], True)
-r = c.delete("/api/ai/key", headers=H)
-check("Remove forgets it and keeps the service", (r.status_code, r.json()["has_key"], r.json()["provider"]), (200, False, "gemini"))
+c.put("/api/ai", json={"gemini_models": "gemini-3.5-flash-lite", "gemini_key": "k" * 30,
+                       "groq_models": "llama-3.3-70b-versatile", "groq_key": "g" * 30}, headers=H)
+check("both keys were saved", (c.get("/api/ai", headers=H).json()["gemini"]["has_key"],
+                               c.get("/api/ai", headers=H).json()["groq"]["has_key"]), (True, True))
+r = c.request("DELETE", "/api/ai/key", json={"provider": "gemini"}, headers=H)
+check("Remove forgets the Gemini key and keeps Groq", (r.status_code, r.json()["gemini"]["has_key"],
+                                                         r.json()["groq"]["has_key"]), (200, False, True))
 check("without it no video starts", c.post("/api/upload/start", json={"name": "a.mp4", "size": 1000}, headers=H).status_code, 409)
 
 print("ALL PASSED" if not fails else f"{len(fails)} FAILED")

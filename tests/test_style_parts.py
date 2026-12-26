@@ -34,8 +34,6 @@ heard_words = [{"w": t, "s": 1.0 + i, "e": 1.5 + i} for i, t in enumerate("so wh
 def fake_listen(*a, **k):
     calls.append("listen")
     calls.append(("heading asked", k.get("heading")))
-    if k.get("retime"):
-        calls.append("timing")
     return {"start": 0.5, "end": 20.0, "lang": "en", "words": list(heard_words), "hook": "" if k.get("heading") is False else "New heading here"}
 
 
@@ -48,8 +46,8 @@ jobs._clip_sound = lambda src, a, b: ((b"x", "audio/ogg"), np.zeros(16000, dtype
 drawn = {}
 jobs.render.render_clip = lambda src, out_dir, cid, local, near, w, h, extras=None: drawn.update(words=near, hook=local.get("hook")) or {"file": "c.mp4", "cover": "c.jpg"}
 config.LISTEN = True
-jobs.ai.ready = lambda: True          # the AI in use is Gemini: only Gemini hears a clip's sound
-jobs.ai.provider = lambda: "gemini"
+jobs.ai.ready = lambda: True
+jobs.ai.can_hear = lambda: True
 d = Path(tempfile.mkdtemp())
 (d / "clips").mkdir()
 src = d / "v.mp4"
@@ -67,8 +65,8 @@ def make(lk, tl=""):
 
 
 c = make(look())
-check("captions and heading on: heard, timed... proofread, heading written for the cut", (calls, c["hook"]),
-      (["listen", ("heading asked", True), "timing", "proofread"], "New heading here"))
+check("captions and heading on: heard, proofread, heading written for the cut", (calls, c["hook"]),
+      (["listen", ("heading asked", True), "proofread"], "New heading here"))
 check("...and the captions are drawn", len(drawn["words"]) > 0)
 c = make(look(caps=False))
 check("captions off: no proofreading, no word timing", calls, ["listen", ("heading asked", True)])
@@ -98,10 +96,10 @@ calls.clear()
 jobs.render_one(job, c, [])
 check("...and only once", calls, [])
 
-# another AI service can't hear sound: the clip is made from the local transcript, and nothing is sent
-jobs.ai.provider = lambda: "openai"
+# Gemini unavailable: the clip is made from the transcript, and nothing is sent for audio review
+jobs.ai.can_hear = lambda: False
 c = make(look())
-check("with an AI that can't hear (not Gemini), the clip is never sent to be heard", "listen" in calls, False)
+check("without Gemini audio review, the clip is never sent to be heard", "listen" in calls, False)
 check("...and is still made", (c.get("status"), c.get("error")), ("done", None))
 
 print(f"\n{len(fails)} failed" if fails else "\nall passed")

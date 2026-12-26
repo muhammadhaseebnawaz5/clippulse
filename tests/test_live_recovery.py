@@ -5,7 +5,7 @@ os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-liverec-")
 os.environ.update(DATABASE_URL="", CLIPPULSE_VERIFY_EMAIL="0")
 sys.path.insert(0, ".")
 from pathlib import Path   # noqa: E402
-from studio import alerts, auth, creators, ctx, db, jobs, live, transcribe   # noqa: E402
+from studio import alerts, db, jobs, live   # noqa: E402
 db.init()
 fails = []
 
@@ -40,29 +40,18 @@ check("a jumped piece that is gone counts as one piece", s._piece_len("gone.ts",
 
 # ---- the sound can't be read
 s.samples = 16000 * 42
-s._trouble(FileNotFoundError("No speech model files in D:/nowhere"))
+s._trouble(RuntimeError("Set up Groq in AI settings to transcribe audio."))
 check("the card says what is wrong, and keeps counting", (job["stage"], job["live"]["elapsed"], job["status"]),
-      ("Recording, but clips are held up: the speech model is missing on this server", 42, "live"))
+      ("Recording, but clips are held up: Groq needs setting up in AI settings", 42, "live"))
 s._trouble(None)
 check("when it works again the card goes back to Recording", (job["stage"], s.trouble_since), ("Recording", None))
 s._trouble(RuntimeError("decoder blew up"))
-check("any other failure is named in plain words", job["stage"], "Recording, but clips are held up: the sound of the stream could not be read")
+check("any other failure is explained in plain words", job["stage"], "Recording, but clips are held up: the sound of the stream could not be read")
 s.trouble_since = time.time() - live.Session.TROUBLE_STOP - 5
 s._trouble(RuntimeError("decoder blew up"))
 check("if it stays broken the recording ends with the reason", (job["status"], job["stage"], s.user_stopped),
       ("done", "Stopped: the sound of the stream could not be read", True))
 check("...and the person is told", len(told) == 1 and "Tfue live" in told[0] and "stopped" in told[0])
 
-# ---- nothing is recorded where it could never be transcribed
-u, _ = auth._create("rec@example.com", "rec", password_hash="x")
-transcribe.model_ready, transcribe.REMOTE = (lambda: False), ""
-with ctx.as_user(u.id):
-    c = creators.create({"name": "Tfue", "channel": "https://www.twitch.tv/tfue"})
-    try:
-        live.start_session(c)
-        got = "started"
-    except ValueError as e:
-        got = str(e)
-check("a server without its speech model refuses to start a recording, and says why", "speech model is missing" in got)
 print("ALL PASSED" if not fails else f"{len(fails)} FAILED")
 sys.exit(1 if fails else 0)

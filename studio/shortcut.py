@@ -38,14 +38,14 @@ def _target() -> str:
 
 
 def _arguments(port: int) -> list:
-    """What the icon runs. A data or models folder given only to this run (not written in .env or storage.json) is
+    """What the icon runs. A data folder given only to this run (not written in .env or storage.json) is
     written into the icon, or it would open an empty ClipPulse with none of the videos or keys."""
     args = ["-m", "studio.launch", "--port", str(int(port))]
     try:
         written = (config.ROOT / ".env").read_text(encoding="utf-8")
     except OSError:
         written = ""
-    for name, flag in (("CLIPPULSE_DATA", "--data"), ("CLIPPULSE_MODELS", "--models")):
+    for name, flag in (("CLIPPULSE_DATA", "--data"),):
         value = os.environ.get(name, "")
         if value and name not in written:
             args += [flag, str(Path(value).resolve())]

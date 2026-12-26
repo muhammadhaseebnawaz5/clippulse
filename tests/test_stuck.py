@@ -1,10 +1,14 @@
 """Two things people hit: captions in another language drawn on top of each other, and one clip that hangs
 keeping the whole video "in progress". Runs against the code directly, with its own empty data folder."""
 import os, re, sys, tempfile, threading, time
-os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-stuck-"); os.environ["DATABASE_URL"] = ""; os.environ["CLIPPULSE_CLIP_MINUTES"] = "0.03"
+os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-stuck-")
+os.environ.update(DATABASE_URL="", CLIPPULSE_AI_MODELS="gemini-3.5-flash-lite",
+                  CLIPPULSE_GROQ_MODELS="llama-3.3-70b-versatile",
+                  GEMINI_API_KEY="gemini-test-key-123456", GROQ_API_KEY="groq-test-key-123456"); os.environ["CLIPPULSE_CLIP_MINUTES"] = "0.03"
 sys.path.insert(0, ".")
 from concurrent.futures import ThreadPoolExecutor
 from studio import brain, jobs, render, roman
+brain.ai.ready = lambda: True
 fails = []
 def check(n, got, want=True):
     ok = want(got) if callable(want) else got == want
@@ -51,12 +55,12 @@ check("a long translation stays inside its own line's time", out[0]["s"] == 10.0
 
 # ---- the Hindi and Urdu rule is only given to the AI for those videos
 seen = []
-def fake_ai(prompt, schema=None, purpose=""):
+def fake_ai(prompt, schema=None, purpose="", **kwargs):
     seen.append(prompt); return [w for w in prompt.split("Words (")[1].splitlines()[1:] and ["Hello", "there", "friend."]], "m", 5
 brain.ask_ai = fake_ai
 brain.fix_caption_words(ws("hello there friend"), "", "en")
 check("an English video's captions are tidied without the Hindi rule", "Hinglish" in seen[-1], False)
-brain.ask_ai = lambda prompt, schema=None, purpose="": (seen.append(prompt), (["jo", "usko", "laga"], "m", 5))[1]
+brain.ask_ai = lambda prompt, schema=None, purpose="", **kwargs: (seen.append(prompt), (["jo", "usko", "laga"], "m", 5))[1]
 brain.fix_caption_words(ws("जो उसको लगा"), "", "hi")
 check("a Hindi video's captions get it", "Hinglish" in seen[-1], True)
 

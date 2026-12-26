@@ -1,5 +1,4 @@
-"""The post text of a clip: the AI writes a new title, description and hashtags on request, the person can change
-them, and posting uses what they saved, all without making the clip again. No AI key is needed: the AI is replaced."""
+"""The AI writes a clip title, description and hashtags on request; edits remain on the clip without re-rendering."""
 import json
 import os
 import sys
@@ -34,7 +33,7 @@ def fails_with(call, status, word=""):
 
 def main(data):
     os.environ.update(CLIPPULSE_DATA=data, DATABASE_URL="", CLIPPULSE_ACCOUNTS="0")
-    from studio import auth, brain, ctx, db, jobs, posting, server
+    from studio import auth, brain, ctx, db, jobs, server
 
     db.init()
     try:
@@ -108,8 +107,8 @@ def main(data):
             check("the change is kept on disk", saved["title"] == "My own title" and saved["hashtags"] == ["funny", "gaming", "fps"])
             side = json.loads((d / "clips" / "clip1.json").read_text(encoding="utf-8"))
             check("the copy next to the video file has the new text too", side["title"] == "My own title" and side["score"] == 80)
-            check("posting uses the saved text", "My own words" in posting._caption(clip, {"post_footer": ""})
-                  and "#funny #gaming #fps" in posting._caption(clip, {"post_footer": ""}))
+            check("the clip keeps its saved description and hashtags",
+                  clip["description"] == "My own words" and clip["hashtags"] == ["funny", "gaming", "fps"])
 
             server.clip_text(job["id"], "clip1", {"title": "x" * 500})
             check("a very long title is cut to fit", len(clip["title"]) == 100 and clip["description"] == "My own words")
@@ -122,7 +121,7 @@ def main(data):
             server.clip_text(job["id"], "clip1", {"description": "New words\n\n#old #tags", "hashtags": "new tags"})
             check("changed hashtags replace the line at the end of the description",
                   clip["description"] == "New words\n\n#new #tags" and clip["hashtags"] == ["new", "tags"])
-            check("and are posted once, not twice", posting._caption(clip, {"post_footer": ""}).count("#new") == 1)
+            check("changed hashtags appear once in the saved clip description", clip["description"].count("#new") == 1)
             server.clip_text(job["id"], "clip1", {"description": "Only words, from the AI"})
             check("a description without its tags gets them back at the end",
                   clip["description"] == "Only words, from the AI\n\n#new #tags")

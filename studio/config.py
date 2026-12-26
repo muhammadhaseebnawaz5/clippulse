@@ -118,7 +118,6 @@ def _data_folder():
 
 DATA_DIR, DATA_FROM = _data_folder()
 USERS_DIR = DATA_DIR / "users"          # users/<user id>/{creators,jobs,accounts}
-MODELS_DIR = Path(env("CLIPPULSE_MODELS") or DATA_DIR / "models")
 TMP_DIR = DATA_DIR / "tmp"
 FONTS_DIR = DATA_DIR / "fonts"          # caption fonts, copied from studio/fonts so every server renders the same
 # YouTube already has a word-by-word transcript of most videos. With this on, that is what the AI reads to find the
@@ -128,27 +127,6 @@ YT_TRANSCRIPT = env("CLIPPULSE_YT_TRANSCRIPT", "1") != "0"
 # Optional: other addresses YouTube can be reached through when it refuses this machine (proxies you run yourself,
 # comma separated, like http://10.0.0.4:8888). Tried in order after this machine's own ways. Empty: none.
 YT_PROXIES = [p.strip() for p in env("CLIPPULSE_YT_PROXIES", "").split(",") if p.strip()]
-# the compact model for processors; a machine with a graphics card sets CLIPPULSE_ASR_MODEL to the full-precision one
-ASR_MODEL_NAME = env("CLIPPULSE_ASR_MODEL", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8")
-ASR_MODEL_DIR = MODELS_DIR / ASR_MODEL_NAME
-# Arabic: NVIDIA's FastConformer, converted for ClipPulse with tools/export_arabic_model.py. Downloaded only when asked for.
-ASR_MODEL_AR = env("CLIPPULSE_ASR_MODEL_AR", "sherpa-onnx-nemo-fastconformer-ar-int8")
-# The address names one fixed version of the file (a commit), not "the latest", and the file's fingerprint (SHA-256)
-# is checked before it is unpacked, so what is downloaded can't change unless this code changes. A mirror set with
-# CLIPPULSE_ASR_MODEL_AR_URL must hold the very same file; a different model needs its own CLIPPULSE_ASR_MODEL_AR_SHA256.
-ASR_MODEL_AR_URL = env("CLIPPULSE_ASR_MODEL_AR_URL") or (
-    "https://huggingface.co/madwezza/clippulse-arabic-speech/resolve/"
-    f"3ae1fba562d68ce5299ea32659e5973cf464e034/{ASR_MODEL_AR}.tar.bz2")
-ASR_MODEL_AR_SHA256 = (env("CLIPPULSE_ASR_MODEL_AR_SHA256")
-                       or "033ac7d886b3a4f04f66f3b8959456d7f4aa28ad4dae9da96a9cc716448efff9").strip().lower()
-# Russian: GigaAM v3 by Sber (MIT), with punctuation and capitals, from sherpa-onnx's releases. Downloaded only when
-# asked for. Its fingerprint (SHA-256) is checked before it is unpacked; a mirror set with CLIPPULSE_ASR_MODEL_RU_URL must
-# hold the very same file.
-ASR_MODEL_RU = env("CLIPPULSE_ASR_MODEL_RU", "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16")
-ASR_MODEL_RU_URL = env("CLIPPULSE_ASR_MODEL_RU_URL") or (
-    f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{ASR_MODEL_RU}.tar.bz2")
-ASR_MODEL_RU_SHA256 = (env("CLIPPULSE_ASR_MODEL_RU_SHA256")
-                       or "f9620a0099019c6afcee26525ef9ed3297fa50dd5691c1902af0c948fc1a470b").strip().lower()
 _raw_db = env("DATABASE_URL") or ""
 if _raw_db.startswith("postgres://"):
     _raw_db = "postgresql+psycopg://" + _raw_db[len("postgres://"):]
@@ -165,13 +143,8 @@ STATIC_MIN_SECONDS = float(env("CLIPPULSE_STATIC_MIN_SECONDS", "6"))
 # How long one AI answer may take on a live stream. It is short on purpose: while the AI thinks, the
 # recording carries on, so a slow answer costs a check, not the stream.
 LIVE_AI_TIMEOUT = float(env("CLIPPULSE_LIVE_AI_TIMEOUT", "45"))
-# Ollama answers only as many questions at once as it has slots (OLLAMA_NUM_PARALLEL, 4 unless it was set otherwise).
-# On a live stream ClipPulse waits for one of those slots itself, and only while enough time would still be left for
-# the answer (an answer from a model on this machine takes 20 to 35 seconds). Ordinary videos never wait for a slot.
-LOCAL_AI_SLOTS = max(1, int(env("CLIPPULSE_LOCAL_AI_SLOTS") or env("OLLAMA_NUM_PARALLEL") or "4"))
-LOCAL_AI_ANSWER_SECS = float(env("CLIPPULSE_LOCAL_AI_ANSWER_SECS", "35"))
 
-for d in (USERS_DIR, MODELS_DIR, TMP_DIR, FONTS_DIR):
+for d in (USERS_DIR, TMP_DIR, FONTS_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 
@@ -190,10 +163,9 @@ SESSION_DAYS = int(env("CLIPPULSE_SESSION_DAYS", "30"))
 # Accounts are off by default: ClipPulse opens straight into the dashboard, with no sign-in, which is what you want
 # on your own computer. On a server that other people can reach, set CLIPPULSE_ACCOUNTS=1: everyone then signs up
 # and signs in, and each person only sees their own videos.
-# ACCOUNTS = env("CLIPPULSE_ACCOUNTS", "0") == "1"
-ACCOUNTS = False  # Login/accounts cut off; opens straight into dashboard without sign-in
-# The links along the top of the dashboard: the project's code, and where to support it. Feedback goes to the
-# maker's Instagram. Set any to an empty value to hide it, or point them at your own pages in a fork.
+ACCOUNTS = env("CLIPPULSE_ACCOUNTS", "0") == "1"
+# The links along the top of the dashboard: the project's code, and where to support it. Set any to an empty value
+# to hide it, or point them at your own pages in a fork.
 REPO_URL = env("CLIPPULSE_REPO_URL", "https://github.com/muhammadhaseebnawaz5/clippulse").strip()
 SUPPORT_URL = env("CLIPPULSE_SUPPORT_URL", "").strip()
 FOLLOW_URL = env("CLIPPULSE_FOLLOW_URL", "").strip()
@@ -238,20 +210,25 @@ ALLOWED_SITES = tuple(s.strip().lower() for s in env(
 
 # ---------------------------------------------------------------- AI (bring your own key: see studio/ai.py)
 # These are the starting values. Whatever is saved from the dashboard (the AI page) is used instead.
-AI_PROVIDER = env("CLIPPULSE_AI_PROVIDER", "gemini").strip().lower()            # gemini, openai, xai, groq, openrouter, anthropic, ollama, custom
-AI_MODELS = [m.strip() for m in env("CLIPPULSE_AI_MODELS", "").split(",") if m.strip()]   # tried in this order
-AI_BASE_URL = env("CLIPPULSE_AI_BASE_URL", "").rstrip("/")                      # only for "custom", or to override a provider's address
-# Listening: once a clip is decided, the AI hears just that stretch of audio to set the exact cut and write the
-# captions. Only with Gemini (the others can't take audio); with any other provider it is skipped. 0 turns it off.
-LISTEN = env("CLIPPULSE_LISTEN", "1") == "1"
+AI_MODELS = [m.strip() for m in env(
+    "CLIPPULSE_AI_MODELS", "gemini-3.5-flash-lite,gemini-3.1-flash-lite").split(",") if m.strip()]
+GROQ_MODELS = [m.strip() for m in env(
+    "CLIPPULSE_GROQ_MODELS", "llama-3.3-70b-versatile,llama-3.1-8b-instant").split(",") if m.strip()]
+GROQ_TRANSCRIPTION_MODELS = [m.strip() for m in env(
+    "CLIPPULSE_GROQ_TRANSCRIPTION_MODELS", "whisper-large-v3-turbo,whisper-large-v3").split(",") if m.strip()]
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 # Emoji on clip headings are drawn from this folder of pictures (one PNG per emoji, named by its code points, like
 # 1f62d.png): Microsoft's Fluent Emoji 3D (MIT licence, studio/emoji/LICENSE), shipped with the code so every
 # machine draws the same ones. An emoji missing from it is drawn from the machine's emoji font.
 EMOJI_DIR = env("CLIPPULSE_EMOJI_DIR", "") or str(ROOT / "studio" / "emoji")
 
 
-def ai_key() -> str:
-    return _secret("CLIPPULSE_AI_KEY", "CLIPPULSE_AI_KEY_FILE", r"\S{8,}")
+def gemini_key() -> str:
+    return _secret("GEMINI_API_KEY", "GEMINI_API_KEY_FILE", r"\S{8,}")
+
+
+def groq_key() -> str:
+    return _secret("GROQ_API_KEY", "GROQ_API_KEY_FILE", r"\S{8,}")
 
 
 def ai_ready() -> bool:
@@ -320,6 +297,6 @@ RELEASE_NOTICE = env("CLIPPULSE_RELEASE_NOTICE", "1") == "1"
 NEWS_ALWAYS = env("CLIPPULSE_NEWS_ALWAYS", "0") == "1"      # for working on the pop-up: show it on every page load
 
 # https served by ClipPulse itself, without a web server in front: both files set, and the site answers on https.
-# Meta only sends people back to https addresses after they connect Instagram. Leave empty for plain http.
+# Leave both empty for plain http.
 SSL_CERT = env("CLIPPULSE_SSL_CERT", "")
 SSL_KEY = env("CLIPPULSE_SSL_KEY", "")

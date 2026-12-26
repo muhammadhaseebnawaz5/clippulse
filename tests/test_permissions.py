@@ -55,7 +55,7 @@ for who, c in (("anon", anon), ("user", a)):
     for path in ("/admin", "/admin/users", "/api/admin/overview", f"/api/admin/users/{ub['id']}"):
         check(f"{who} GET {path} -> 404", c.get(path).status_code, 404)
     check(f"{who} disable -> 404", c.post(f"/api/admin/users/{ub['id']}/disabled", json={"disabled": True}, headers=ORIGIN).status_code, 404)
-    check(f"{who} cannot see, download or remove speech models",
+    check(f"{who} cannot use removed local speech-model routes",
           (c.get("/api/speech").status_code, c.post("/api/speech/ar", headers=ORIGIN).status_code,
            c.delete("/api/speech/ar", headers=ORIGIN).status_code), (404, 404, 404) if who == "user" else (401, 401, 401))
 check("anon /app -> login", anon.get("/app").status_code, 303)
@@ -78,11 +78,11 @@ check("alice's creator unchanged", a.get("/api/creators").json()[0]["name"], "Al
 check("bob sees no jobs", b.get("/api/jobs").json(), [])
 check("bob job lookup with path tricks -> 404", b.get("/api/jobs/..%2F..%2Fx").status_code, 404)
 check("bob media guess -> 404", b.get("/media/20260101-000000-abcdef1234/clip01.mp4").status_code, 404)
-check("bob overview empty", b.get("/api/overview").json()["creators"], [])
+check("bob sync shows no creators", b.get("/api/sync").json()["creators"], [])
 check("bob notifications are his own", b.get("/api/notifications").json()["items"], [])
 check("bob's AI usage is his own and empty", b.get("/api/usage").json()["calls_total"], 0)
 page = a.get("/app").text
-check("the app no longer offers or loads the tour", "Take the tour" not in page and "startTour" not in page)
+check("the app no longer offers or loads the tour", "Take the tour" not in page and "startTour" not in page, True)
 check("new user does not get the tour", b.get("/api/status").json()["tour"], False)
 b.put("/api/settings", json={"tour_done": True}, headers=ORIGIN)
 check("tour stays disabled after settings change", b.get("/api/status").json()["tour"], False)

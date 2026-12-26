@@ -27,9 +27,10 @@ import tempfile
 from . import clipstudio
 from . import admin as admins
 from . import campaigns, discover, rising
-from . import account, load, shortcut, updates
-from . import (accounts, ai, alerts, auth, brain, config, creators, ctx, db, jobs, live, media, posting,
+from . import account, load, updates
+from . import (ai, alerts, auth, brain, config, creators, ctx, db, jobs, live, media,
                profiles, render, safe, templates, transcribe, usage)
+from . import user_settings
 
 from . import tools as _tools  # noqa: E402
 
@@ -108,12 +109,8 @@ def _startup():
     render.install_fonts()
     if _tools.missing():
         print("\n  " + _tools.HELP + "\n", flush=True)
-    if not transcribe.REMOTE and config.env("CLIPPULSE_FETCH_MODEL", "1") != "0":     # the speech model: fetched now, in the background, if it was never downloaded
-        from . import fetch_model
-        threading.Thread(target=lambda: _quiet(fetch_model.ensure), daemon=True).start()
     jobs.start()
     live.start()
-    posting.start()
     updates.note_version(used_before=any(config.USERS_DIR.glob("*/*")))
     updates.start(idle=_nothing_running)   # looks for a newer ClipPulse every minute, in the background
     discover.warm_up()
@@ -490,7 +487,7 @@ LEGAL = {
     "privacy": ("Privacy Policy", "How ClipPulse collects, uses and protects your data, including Google user data, cookies and your privacy rights."),
     "terms": ("Terms of Service", "The terms for using ClipPulse, the AI clipping tool for streams and videos: accounts, availability and liability."),
     "acceptable-use": ("Acceptable Use Policy", "What you may and may not do with ClipPulse, the AI stream clipping tool."),
-    "data-deletion": ("Data deletion", "How to remove your connected accounts and delete your ClipPulse data."),
+    "data-deletion": ("Data deletion", "How to delete your ClipPulse videos, clips and account data."),
 }
 
 
@@ -544,31 +541,6 @@ def _nothing_running() -> bool:
         return not any(time.time() - f.stat().st_mtime < 120 for f in (config.TMP_DIR / "uploads").rglob("*"))
     except OSError:
         return True
-
-
-# ---------------------------------------------------------------- ClipPulse as an app: an icon to open it, and closing it
-def _own_computer(request: Request):
-    _admin(request)
-    if config.ACCOUNTS or not _on_this_computer(request) or Path("/.dockerenv").exists():
-        raise HTTPException(409, "This only works on the computer ClipPulse runs on.")
-
-
-@app.post("/api/app/shortcut")
-def app_shortcut(request: Request):
-    _own_computer(request)
-    try:
-        return {"made": shortcut.create(config.PORT)}
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(500, str(e)[:200] or "The icon couldn't be made.")
-
-
-@app.post("/api/app/quit")
-def app_quit(request: Request):
-    _own_computer(request)
-    if not _nothing_running():
-        raise HTTPException(409, "Something is still recording or being made. Stop it, or wait for it to finish.")
-    threading.Timer(1.0, os._exit, args=(0,)).start()
-    return {"ok": True}
 
 
 @app.post("/api/update/install")
@@ -781,22 +753,16 @@ def status(request: Request):
     return {"user": auth.public(me_), "update": updates.latest() if me_.is_admin else None, "updater": updates.state() if me_.is_admin and (updates.latest() or updates.auto_on()) else None,
             "updated": updates.updated() if me_.is_admin else None, "accounts": config.ACCOUNTS, "disk_full": load.disk_full(), "no_ffmpeg": bool(_tools.missing()), "links": {"repo": config.REPO_URL, "follow": config.FOLLOW_URL, "support": config.SUPPORT_URL}, "ai": usage.brief(), "unread": notices.unread(),
             "tour": False, "ask_rating": _ask_rating(),
-            "youtube": accounts.youtube_ready(), "connect": {p: accounts.can_connect(p) and (accounts.app_open(p) or bool(getattr(me_, "is_admin", False))) for p in accounts.PLATFORM_NAMES}, "open": {p: accounts.can_connect(p) and accounts.app_open(p) for p in accounts.PLATFORM_NAMES}, "max_upload_mb": config.MAX_UPLOAD_MB, "upload_part_mb": config.UPLOAD_PART_MB, "max_batch": config.MAX_ACTIVE_JOBS_PER_USER,
-            "styles": {k: v["label"] for k, v in render.STYLES.items()}, "layouts": render.LAYOUTS, "speech": _speech_brief(),
+            "max_upload_mb": config.MAX_UPLOAD_MB, "upload_part_mb": config.UPLOAD_PART_MB, "max_batch": config.MAX_ACTIVE_JOBS_PER_USER,
+            "styles": {k: v["label"] for k, v in render.STYLES.items()}, "layouts": render.LAYOUTS,
             "cap_langs": brain.CAP_LANGS,
-            "waiting_posts": posting.waiting(), "posted_posts": posting.posted(), "release": config.RELEASE, "news_always": config.NEWS_ALWAYS}
-
-
-def _speech_brief() -> dict:
-    """Which spoken languages can be transcribed here: for the language choice when adding a video."""
-    from . import fetch_model
-    return {k: {"label": m[0], "size_mb": m[3], "state": fetch_model.status(k)} for k, m in fetch_model.MODELS.items()}
+            "release": config.RELEASE, "news_always": config.NEWS_ALWAYS}
 
 
 def _ask_rating() -> bool:
     """Ask for stars once, after someone's 5th finished clip. Only on a site with accounts: on your own computer
     there is nobody else to tell."""
-    if not config.ACCOUNTS or accounts.settings().get("rated"):
+    if not config.ACCOUNTS or user_settings.settings().get("rated"):
         return False
     try:
         return sum(1 for j in jobs.list_jobs() for k in j.get("clips", []) if k.get("status") == "done") >= 5
@@ -811,10 +777,10 @@ def send_rating(request: Request, body: dict = Body(...)):
     try:
         auth.throttle("rating:" + u.id, 10, 3600)
         if body.get("skip"):
-            accounts.save_settings({"rated": True})
+            user_settings.save_settings({"rated": True})
             return {"ok": True}
         out = feedback.rate(u.id, body.get("stars", 0))
-        accounts.save_settings({"rated": True})
+        user_settings.save_settings({"rated": True})
         return out
     except (feedback.Refused, ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
@@ -927,7 +893,7 @@ def sync(v: str = ""):
         return _sync_unchanged(v) or {"v": token}
     from . import notices
     return {"v": token, "jobs": [jobs.public(j) for j in jobs.list_jobs()], "creators": _creator_rows(),
-            "accounts": accounts.list_accounts(), "ai": usage.brief(), "unread": notices.unread()}
+            "ai": usage.brief(), "unread": notices.unread()}
 
 
 @app.get("/api/jobs")
@@ -1004,6 +970,8 @@ def create_from_link(body: dict = Body(...)):
         with _create_lock:
             _job_slots()
             job = jobs.create({"type": "url", "url": url, "name": url}, body.get("options") or {}, creator=creator)
+    except jobs.DuplicateJobError as e:
+        raise HTTPException(409, str(e))
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e) if isinstance(e, ValueError) else "Those options aren't valid.")
     seen = media._PREVIEWS.get(url)  # already looked up while the user was typing: show it straight away
@@ -1913,7 +1881,7 @@ def _campaign_or_404(cid: str, key: str):
 def _usage() -> dict:
     out = {}
     for e in creators.lib_all():
-        out[e["key"]] = {"streamers": [], "videos": 0, "clips": 0, "posted": 0, "planned": 0}
+        out[e["key"]] = {"streamers": [], "videos": 0, "clips": 0}
     for c in creators.all_creators():
         for k in c.get("campaign_keys", []):
             if k in out:
@@ -1927,9 +1895,6 @@ def _usage() -> dict:
             if cl.get("status") != "done":
                 continue
             u["clips"] += 1
-            st = [p.get("status") for p in (cl.get("posts") or {}).values()]
-            u["posted"] += "posted" in st
-            u["planned"] += any(x in ("scheduled", "posting") for x in st)
     return out
 
 
@@ -2460,7 +2425,7 @@ def ai_usage():
 # ---------------------------------------------------------------- the AI key and model, set from the dashboard
 # Only the owner (or an admin, when accounts are on) reaches these. The key is never sent back to the page.
 def _ai_error(e) -> str:
-    return safe.friendly(e, 300).replace(ai.key() or "\0", "<key>")
+    return ai._redact(safe.friendly(e, 300))
 
 
 @app.get("/api/ai")
@@ -2472,10 +2437,14 @@ def ai_get(request: Request):
 @app.put("/api/ai")
 def ai_put(request: Request, body: dict = Body(...)):
     _admin(request)
-    k = body.get("key")
     try:
-        out = ai.save(body.get("provider"), body.get("models"), body.get("base_url") or "",
-                      None if k is None or (isinstance(k, str) and not k.strip() and not body.get("remove_key")) else str(k))
+        out = ai.save_settings(
+            gemini_models=body.get("gemini_models"),
+            gemini_key=body.get("gemini_key"),
+            groq_models=body.get("groq_models"),
+            groq_key=body.get("groq_key"),
+            transcription_model=body.get("transcription_model"),
+        )
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
     usage.forget_all()
@@ -2484,9 +2453,12 @@ def ai_put(request: Request, body: dict = Body(...)):
 
 
 @app.delete("/api/ai/key")
-def ai_remove_key(request: Request):
+def ai_remove_key(request: Request, body: dict = Body(default={})):
     _admin(request)
-    out = ai.remove_key()
+    try:
+        out = ai.remove_key(str(body.get("provider") or "gemini"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     usage.forget_all()
     ctx.bump()
     return out
@@ -2497,7 +2469,7 @@ def ai_models(request: Request, body: dict = Body(default={})):
     _admin(request)
     _throttle("aimodels:" + ctx.uid(), 30, 600)
     try:
-        return {"models": ai.list_models(body.get("provider"), body.get("base_url"), body.get("key"))}
+        return {"models": ai.list_models(body.get("provider"), with_key=body.get("key"))}
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:  # noqa: BLE001
@@ -2507,175 +2479,32 @@ def ai_models(request: Request, body: dict = Body(default={})):
 
 
 @app.post("/api/ai/test")
-def ai_test(request: Request):
+def ai_test(request: Request, body: dict = Body(default={})):
     _admin(request)
     _throttle("aitest:" + ctx.uid(), 20, 600)
     try:
-        return ai.test()
+        provider_id = str(body.get("provider") or "gemini")
+        if provider_id not in ("gemini", "groq"):
+            raise HTTPException(400, "Choose Gemini or Groq.")
+        return ai.test_groq() if provider_id == "groq" else ai.test()
     except ValueError as e:
         raise HTTPException(400, str(e))
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, ai.explain(e) or "The AI did not answer. Check the key and the model, then try again.")
-
-
-# ---------------------------------------------------------------- speech models, one per spoken language
-# Only the owner (or an admin, when accounts are on) can download or delete them: they are shared by everyone here.
-def _speech_lang(lang: str) -> str:
-    from . import fetch_model
-    if not fetch_model.known(lang):
-        raise HTTPException(400, "ClipPulse has no speech model for that language.")
-    return lang
-
-
-@app.get("/api/speech")
-def speech_list(request: Request):
-    _admin(request)
-    from . import fetch_model
-    return {"models": [{"lang": k, "label": m[0], "size_mb": m[3], "credit": m[4], "state": fetch_model.status(k),
-                        "percent": fetch_model.state[k]["percent"], "error": fetch_model.state[k]["error"],
-                        "default": k == fetch_model.DEFAULT} for k, m in fetch_model.MODELS.items()]}
-
-
-@app.post("/api/speech/{lang}")
-def speech_download(request: Request, lang: str):
-    _admin(request)
-    from . import fetch_model
-    fetch_model.start(_speech_lang(lang))
-    ctx.bump()
-    return speech_list(request)
-
-
-@app.delete("/api/speech/{lang}")
-def speech_remove(request: Request, lang: str):
-    _admin(request)
-    from . import fetch_model
-    try:
-        fetch_model.remove(_speech_lang(lang))
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    except RuntimeError as e:
-        raise HTTPException(409, str(e))
-    ctx.bump()
-    return speech_list(request)
-
-
-@app.post("/webhooks/meta/deauthorize")
-@app.post("/webhooks/meta/data-deletion")
-async def meta_removal(request: Request):
-    """Meta calls this when someone removes ClipPulse in Facebook, or asks for their data to be deleted: their
-    connected Instagram accounts are removed here, and a page tells them it was done."""
-    form = await request.form()
-    try:
-        fb_user = await run_in_threadpool(accounts.meta_user, str(form.get("signed_request", "")))
-    except ValueError:
-        return Response(status_code=400)
-    n = await run_in_threadpool(accounts.forget_facebook_user, fb_user)
-    code = hashlib.sha256(f"{fb_user}:{time.time()}".encode()).hexdigest()[:16]
-    print(f"meta removal: {n} Instagram account(s) removed, code {code}", flush=True)
-    return JSONResponse({"url": f"{config.PUBLIC_URL}/data-deletion?code={code}", "confirmation_code": code})
-
-
-# ================================================================ posting, accounts, settings
-@app.get("/api/overview")
-def overview():
-    return posting.overview()
+        raise HTTPException(502, ai.explain(e, provider_id) or "The AI did not answer. Check the key and the model, then try again.")
 
 
 @app.get("/api/settings")
 def get_settings():
-    return accounts.public_settings()
+    return user_settings.public_settings()
 
 
 @app.put("/api/settings")
 def put_settings(body: dict = Body(...)):
     try:
-        accounts.save_settings(body)
+        user_settings.save_settings(body)
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e))
-    return accounts.public_settings()
-
-
-@app.get("/api/accounts")
-def list_accounts():
-    return accounts.list_accounts()
-
-
-@app.get("/api/accounts/{aid}/tiktok")
-def tiktok_account(aid: str):
-    """Who a TikTok post would go to and what it may choose, asked of TikTok as the posting screen opens."""
-    try:
-        return accounts.tiktok_info(aid)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    except Exception as e:  # noqa: BLE001
-        print(f"TikTok account check failed: {str(e)[:300]}", flush=True)
-        raise HTTPException(502, "TikTok didn't answer about this account. Try again in a moment, or connect it again.")
-
-
-@app.delete("/api/accounts/{aid}")
-def remove_account(aid: str):
-    accounts.remove(aid)
-    return {"ok": True}
-
-
-# ---------------------------------------------------------------- connecting YouTube, Instagram, TikTok, X, LinkedIn and Threads
-# Connect sends the browser to the platform's own sign-in page; the platform sends it back here, and the person lands
-# on Settings, Connected apps, with the account added (or a message saying what went wrong).
-def _back(**q):
-    from urllib.parse import urlencode as _ue
-    return RedirectResponse("/app/settings/apps?" + _ue(q), 303)
-
-
-@app.get("/oauth/{platform}/start")
-def connect_start(request: Request, platform: str):
-    if platform not in accounts.PLATFORM_NAMES:
-        raise HTTPException(404)
-    if not accounts.app_open(platform) and not getattr(_me(request), "is_admin", False):
-        return _back(connect_error=f"Connecting {accounts.PLATFORM_NAMES[platform]} isn't open to everyone here yet. An admin can open it in Settings, Connected apps.")
-    try:
-        return RedirectResponse(accounts.connect_url(platform), 303)
-    except ValueError as e:
-        return _back(connect_error=str(e))
-
-
-@app.get("/oauth/{platform}/callback")
-def connect_callback(platform: str, code: str = "", state: str = "", error: str = "", error_description: str = "",
-                     error_reason: str = ""):
-    if platform not in accounts.PLATFORM_NAMES:
-        raise HTTPException(404)
-    name = accounts.PLATFORM_NAMES[platform]
-    if error or not code:
-        why = "you cancelled" if error in ("access_denied", "user_cancelled_login", "user_cancelled_authorize") or error_reason == "user_denied" else (error_description or error or "no sign-in code came back")
-        return _back(connect_error=f"{name} was not connected: {why[:160]}.")
-    try:
-        _throttle("connect:" + ctx.uid(), 30, 600)
-        acc = accounts.connect_finish(platform, code, state)
-    except HTTPException:
-        raise
-    except Exception as e:  # noqa: BLE001
-        raw = str(e)
-        if "has not been used in project" in raw or "SERVICE_DISABLED" in raw or "accessNotConfigured" in raw:
-            # a setting of the server's own app (the platform's API is switched off for it), not something the user can fix
-            print(f"{name} connect refused, its API is off for this app: {raw[:300]}", flush=True)
-            return _back(connect_error=f"{name} posting isn't switched on for this server's {name} app yet. "
-                                       "Whoever runs ClipPulse needs to turn its API on in the platform's developer console.")
-        return _back(connect_error=f"{name} was not connected: {safe.friendly(e, 420)}")
-    return _back(connected=platform, name=acc["name"])
-
-
-@app.get("/pub/{token}.mp4")
-def public_clip(token: str):
-    """A clip for a platform to fetch while posting it: one clip, one hour, signed (see accounts.clip_link)."""
-    got = accounts.read_clip_link(token)
-    if not got:
-        raise HTTPException(404)
-    uid, job_id, name = got
-    with ctx.as_user(uid):
-        job = jobs.get(job_id) if re.fullmatch(r"[\w\-]{8,60}", job_id) else None
-        f = Path(job["dir"]) / "clips" / name if job else None
-    if not f or not f.is_file():
-        raise HTTPException(404)
-    return FileResponse(f, media_type="video/mp4", headers={"Cache-Control": "private, no-store"})
+    return user_settings.public_settings()
 
 
 # ---------------------------------------------------------------- where ClipPulse keeps everything (Settings, Storage)
@@ -2749,64 +2578,6 @@ def storage_put(request: Request, body: dict = Body(...)):
     except ValueError as e:
         raise HTTPException(400, str(e))
     return storage.info(_on_this_computer(request))
-
-
-@app.get("/api/apps")
-def apps_get(request: Request):
-    _admin(request)
-    return accounts.apps_public()
-
-
-@app.put("/api/apps")
-def apps_put(request: Request, body: dict = Body(...)):
-    _admin(request)
-    try:
-        return accounts.save_app(str(body.get("platform", "")), body.get("client_id"), body.get("client_secret"),
-                                 body.get("config_id"), body.get("open"))
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-
-
-@app.post("/api/posts")
-def add_posts(body: dict = Body(...)):
-    job = jobs.get(str(body.get("job")))
-    clip = next((c for c in job["clips"] if c["id"] == body.get("clip")), None) if job else None
-    if not clip or clip.get("status") != "done":
-        raise HTTPException(404, "That clip is not ready")
-    try:
-        made = posting.enqueue(job, clip, [str(a) for a in body.get("accounts", [])][:20], now=bool(body.get("now")), at=body.get("at"), day=body.get("day"), tiktok=body.get("tiktok"))
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    if not made:
-        raise HTTPException(400, "Nothing was queued. Pick at least one account this clip has not already gone to.")
-    return {"queued": len(made), "paused": accounts.settings()["paused"]}
-
-
-@app.get("/api/schedule")
-def get_schedule(start: float, end: float):
-    try:
-        return posting.schedule(start, end)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-
-
-@app.post("/api/posts/{pid}/move")
-def move_post(pid: str, body: dict = Body(...)):
-    try:
-        return posting.move(pid, body.get("at"))
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-
-
-@app.post("/api/posts/{pid}/{action}")
-def post_action(pid: str, action: str):
-    try:
-        {"cancel": posting.cancel, "retry": posting.retry, "now": posting.post_now}[action](pid)
-    except KeyError:
-        raise HTTPException(404)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    return {"ok": True}
 
 
 @app.post("/api/alerts/test")
@@ -2908,7 +2679,7 @@ def main():
         print("  Sign-in is off, so anyone who can reach this address can use ClipPulse and its AI key.\n"
               "  On a server other people can reach, set CLIPPULSE_ACCOUNTS=1 in .env.\n", flush=True)
     # https served by ClipPulse itself (CLIPPULSE_SSL_CERT and CLIPPULSE_SSL_KEY): Meta only accepts https sign-in return
-    # addresses, so a copy without a web server in front needs it to connect Instagram. Servers usually get https
+    # addresses, so a copy without a web server in front needs it for secure connections. Servers usually get https
     # from the web server in front instead.
     tls = {"ssl_certfile": config.SSL_CERT, "ssl_keyfile": config.SSL_KEY} if config.SSL_CERT and config.SSL_KEY else {}
     uvicorn.run(app, host=config.HOST, port=config.PORT, log_level="warning", backlog=4096,

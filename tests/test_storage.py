@@ -4,7 +4,7 @@ import json, os, subprocess, sys, tempfile
 from pathlib import Path
 base = Path(tempfile.mkdtemp(prefix="pc-stor-"))
 old, new, pointer = base / "old-data", base / "bigger drive" / "ClipPulse", base / "storage.json"
-os.environ.pop("CLIPPULSE_DATA", None); os.environ.pop("CLIPPULSE_MODELS", None)
+os.environ.pop("CLIPPULSE_DATA", None)
 os.environ.update(DATABASE_URL="", CLIPPULSE_STORAGE_FILE=str(pointer), CLIPPULSE_ACCOUNTS="0", CLIPPULSE_PUBLIC_URL="http://127.0.0.1:8765")
 pointer.write_text(json.dumps({"path": str(old)}))
 sys.path.insert(0, ".")

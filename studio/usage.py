@@ -19,13 +19,14 @@ def set_context(creator=None, where=None):
     _where.creator, _where.where = creator, where
 
 
-def record(tokens_in: int, tokens_out: int, purpose: str):
+def record(tokens_in: int, tokens_out: int, purpose: str, provider: str = "", model: str = "", task: str = ""):
     uid = ctx.uid_or_none()
     if not uid:
         return
     with db.engine.begin() as c:
         c.execute(db.usage.insert().values(user_id=uid, t=time.time(), tokens_in=max(0, int(tokens_in)),
                                            tokens_out=max(0, int(tokens_out)), purpose=purpose[:60],
+                                           provider=provider[:20], model=model[:120], task=task[:30],
                                            creator=getattr(_where, "creator", None),
                                            place=(getattr(_where, "where", None) or "")[:200]))
     _brief.pop(uid, None)
@@ -60,7 +61,8 @@ def brief() -> dict:
     with db.engine.connect() as c:
         today = c.execute(sa.select(sa.func.count(), sa.func.coalesce(sa.func.sum(_tokens()), 0)).where(
             u.user_id == uid, u.t >= midnight)).first()
-    out = {"ready": ai.ready(), "provider": ai.label(), "model": (ai.models() or [""])[0],
+    out = {"ready": ai.ready(), "provider": "Gemini + Groq",
+           "model": f"{(ai.models() or [''])[0]} / {(ai.groq_current()['models'] or [''])[0]}",
            "today_calls": int(today[0]), "today_tokens": int(today[1]),
            "problem": ai.problem["text"] if ai.problem["text"] and now - ai.problem["at"] < 6 * 3600 else ""}
     _brief[uid] = (now, out)
@@ -76,6 +78,15 @@ def summary(creator_names: dict) -> dict:
         by_purpose = [[r[0], int(r[1] or 0), r[2]] for r in c.execute(
             sa.select(u.purpose, sa.func.sum(_tokens()), sa.func.count()).where(u.user_id == uid)
             .group_by(u.purpose).order_by(sa.func.sum(_tokens()).desc()))]
+        by_provider = [[r[0] or "Unknown", int(r[1] or 0), r[2]] for r in c.execute(
+            sa.select(u.provider, sa.func.sum(_tokens()), sa.func.count()).where(u.user_id == uid)
+            .group_by(u.provider).order_by(sa.func.sum(_tokens()).desc()))]
+        by_model = [[r[0] or "Unknown", int(r[1] or 0), r[2]] for r in c.execute(
+            sa.select(u.model, sa.func.sum(_tokens()), sa.func.count()).where(u.user_id == uid)
+            .group_by(u.model).order_by(sa.func.sum(_tokens()).desc()).limit(20))]
+        by_task = [[r[0] or "Unknown", int(r[1] or 0), r[2]] for r in c.execute(
+            sa.select(u.task, sa.func.sum(_tokens()), sa.func.count()).where(u.user_id == uid)
+            .group_by(u.task).order_by(sa.func.sum(_tokens()).desc()))]
         by_creator = defaultdict(lambda: [0, 0])
         for r in c.execute(sa.select(u.creator, sa.func.sum(_tokens()), sa.func.count()).where(u.user_id == uid).group_by(u.creator)):
             key = creator_names.get(r[0], "No creator") if r[0] else "No creator"
@@ -87,11 +98,13 @@ def summary(creator_names: dict) -> dict:
             if _day(r[0]) in daily:
                 daily[_day(r[0])][0] += int(r[1]) + int(r[2])
                 daily[_day(r[0])][1] += 1
-        recent = [{"t": r._mapping["t"], "tokens": int(r.tokens_in) + int(r.tokens_out), "purpose": r.purpose, "where": r.place,
+        recent = [{"t": r._mapping["t"], "tokens": int(r.tokens_in) + int(r.tokens_out), "purpose": r.purpose,
+                   "provider": r.provider, "model": r.model, "task": r.task, "where": r.place,
                    "creator_name": creator_names.get(r.creator, "") if r.creator else ""}
                   for r in c.execute(sa.select(db.usage).where(u.user_id == uid).order_by(u.t.desc()).limit(60))]
     return {**brief(), "calls_total": int(totals[0]), "tokens_total": int(totals[1]),
             "daily": [{"day": d, "tokens": daily[d][0], "calls": daily[d][1]} for d in days],
             "by_purpose": by_purpose,
+            "by_provider": by_provider, "by_model": by_model, "by_task": by_task,
             "by_creator": sorted(([k, v[0], v[1]] for k, v in by_creator.items()), key=lambda x: -x[1]),
             "recent": recent}

@@ -5,7 +5,7 @@
   app no. 2             a fresh process, as after a deploy: it must find the recording still going and carry on
 
 The "stream" is a test video whose sound is a tone rising 10 Hz every second, so the pitch of any piece of audio
-says which second of the stream it is. The speech model is replaced by one that reports that second, which lets
+says which second of the stream it is. The Groq transcriber is replaced by one that reports that second, which lets
 the test see whether the transcript carries on across the restart with nothing lost and nothing heard twice."""
 import json, os, subprocess, sys, tempfile, time
 APP = sys.argv[1:2] == ["app"]
@@ -56,7 +56,6 @@ def app(phase: str):
         return real_start(jid, cmd[:3] + ["-re"] + cmd[3:], cwd)
 
     transcribe.transcribe = hear
-    transcribe.model_ready = lambda: True      # the stand-in above is the speech model here
     capture.start = start
     live.resolve = lambda url, height=720: {"urls": [str(STREAM)], "title": "Test stream", "uploader": "Tester"}
     live.Session._ai_check = lambda self, window=None, why=None: None          # no AI in this test

@@ -1,31 +1,11 @@
-"""Talking to the AI service. You bring your own key, and choose the service and model in the dashboard
-(the AI page) or in .env. What is saved from the dashboard is kept in ai.json in the data folder; GEMINI_API_KEY
-takes priority for Gemini.
-
-    CLIPPULSE_AI_PROVIDER   gemini | openai | xai | groq | openrouter | anthropic | ollama | custom
-    CLIPPULSE_AI_MODELS     one or more model ids, comma separated, tried in this order
-    CLIPPULSE_AI_KEY        your key (or CLIPPULSE_AI_KEY_FILE, a file holding it)
-    CLIPPULSE_AI_BASE_URL   only for "custom" (any service that speaks the OpenAI chat format), or to override
-
-Every service is asked for the same thing: JSON that follows a small schema. Gemini takes the schema directly.
-The others are told the schema in the prompt and asked for a JSON object, which works with any chat model.
-
-One picture can also be shown (`see`), which is how the webcam is looked for on a gaming stream. A model that
-cannot look at pictures answers with something else, and that is simply taken as "it did not look".
-
-Gemini can also listen to sound (`hear`, `word_times`): a decided clip then gets its exact cut and its captions from
-the audio itself. Every other service returns None there, and the local speech-to-text result is used as it is.
-These optional .env settings only apply while the service is the one .env names:
-    CLIPPULSE_AI_AUDIO_MODELS   models that listen (default: the usual models)
-    CLIPPULSE_AI_FIX_MODELS     cheaper models for proofreading captions (default: the usual models)
-    CLIPPULSE_AI_FIX_THINKING   Gemini thinking budget (a number) or level (a word) for those
-    CLIPPULSE_AI_TIMING_MODEL   Gemini speech-to-text model that times every word in any language (off when empty)"""
+"""Gemini handles clip analysis; Groq handles lightweight text work and Whisper transcription."""
 import base64
 import hashlib
 import json
 import os
 import re
 import threading
+import time
 
 import httpx
 
@@ -34,25 +14,9 @@ from . import config
 # name -> (label shown on the pages, address, how it is spoken to, where to get a key, an example model id)
 PROVIDERS = {
     "gemini": ("Gemini", "https://generativelanguage.googleapis.com/v1beta/models", "gemini", "https://aistudio.google.com/apikey", "gemini-3.5-flash-lite"),
-    "openai": ("OpenAI", "https://api.openai.com/v1", "openai", "https://platform.openai.com/api-keys", "gpt-4o-mini"),
-    "xai": ("Grok", "https://api.x.ai/v1", "openai", "https://console.x.ai", "grok-4"),
-    "groq": ("Groq", "https://api.groq.com/openai/v1", "openai", "https://console.groq.com/keys", "llama-3.3-70b-versatile"),
-    "openrouter": ("OpenRouter", "https://openrouter.ai/api/v1", "openai", "https://openrouter.ai/keys", "google/gemini-2.5-flash"),
-    "anthropic": ("Claude", "https://api.anthropic.com/v1", "anthropic", "https://console.anthropic.com", ""),
-    "deepseek": ("DeepSeek", "https://api.deepseek.com/v1", "openai", "https://platform.deepseek.com/api_keys", "deepseek-chat"),
-    "mistral": ("Mistral", "https://api.mistral.ai/v1", "openai", "https://console.mistral.ai/api-keys", "mistral-small-latest"),
-    "together": ("Together AI", "https://api.together.xyz/v1", "openai", "https://api.together.ai/settings/api-keys", ""),
-    "fireworks": ("Fireworks AI", "https://api.fireworks.ai/inference/v1", "openai", "https://fireworks.ai/account/api-keys", ""),
-    "cerebras": ("Cerebras", "https://api.cerebras.ai/v1", "openai", "https://cloud.cerebras.ai", ""),
-    "nvidia": ("NVIDIA", "https://integrate.api.nvidia.com/v1", "openai", "https://build.nvidia.com", ""),
-    "moonshot": ("Moonshot (Kimi)", "https://api.moonshot.ai/v1", "openai", "https://platform.moonshot.ai/console/api-keys", ""),
-    "qwen": ("Qwen (Alibaba)", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", "openai", "https://bailian.console.alibabacloud.com", "qwen-plus"),
-    "lmstudio": ("LM Studio (on this machine)", "http://127.0.0.1:1234/v1", "openai", "https://lmstudio.ai", ""),
-    "ollama": ("Ollama (on this machine)", "http://127.0.0.1:11434/v1", "openai", "https://ollama.com", "llama3.1"),
-    "custom": ("Custom (OpenAI-compatible)", "", "openai", "", ""),
+    "groq": ("Groq", config.GROQ_BASE_URL, "groq", "https://console.groq.com/keys", "llama-3.3-70b-versatile"),
 }
-ALIASES = {"google": "gemini", "grok": "xai", "claude": "anthropic", "local": "ollama"}
-NO_KEY = {"ollama", "lmstudio", "custom"}       # a model running on your own machine needs no key
+ALIASES = {"google": "gemini"}
 
 # How much a model may say about one picture. The answer itself is one short line ("CAM x=..% y=..%"), so
 # the room here is for a model that thinks before it answers: a thinking model can spend a few hundred
@@ -63,6 +27,11 @@ SEE_TOKENS = 3000
 # ---------------------------------------------------------------- the settings in use
 _lock = threading.Lock()
 _saved = {"at": None, "data": {}}
+_cache_lock = threading.Lock()
+_cache: dict = {}
+_cache_key_locks: dict = {}
+CACHE_SECONDS = 24 * 60 * 60
+CACHE_MAX = 512
 
 
 def _file():
@@ -85,22 +54,33 @@ def _from_dashboard() -> dict:
     return _saved["data"]
 
 
-def current() -> dict:
-    """Provider, models, address and key; GEMINI_API_KEY is authoritative for Gemini."""
+def _saved_provider(name: str) -> dict:
     d = _from_dashboard()
-    p = str(d.get("provider") or config.AI_PROVIDER or "").strip().lower()
-    p = ALIASES.get(p, p)
-    k = str(d["key"]) if d.get("provider") and "key" in d else config.ai_key()
-    if p == "gemini":
-        k = os.environ.get("GEMINI_API_KEY", "").strip() or k
-    return {"provider": p,
-            "models": list(d["models"]) if d.get("provider") else list(config.AI_MODELS),
-            "base_url": (str(d.get("base_url") or "") if d.get("provider") else config.AI_BASE_URL).rstrip("/"),
-            "key": k}
+    nested = d.get(name)
+    if isinstance(nested, dict):
+        return nested
+    return d if d.get("provider") == name else {}
+
+
+def current() -> dict:
+    """Gemini analysis settings. The Gemini environment key takes priority."""
+    d = _saved_provider("gemini")
+    k = str(d.get("key") or "")
+    k = os.environ.get("GEMINI_API_KEY", "").strip() or config.gemini_key() or k
+    return {"provider": "gemini", "models": list(d.get("models") or config.AI_MODELS), "base_url": "", "key": k}
+
+
+def groq_current() -> dict:
+    """Groq text and Whisper settings. The Groq environment key takes priority."""
+    d = _saved_provider("groq")
+    k = os.environ.get("GROQ_API_KEY", "").strip() or (
+        str(d["key"]) if "key" in d else config.groq_key())
+    return {"provider": "groq", "models": list(d.get("models") or config.GROQ_MODELS), "key": k,
+            "transcription_model": str(d.get("transcription_model") or config.GROQ_TRANSCRIPTION_MODELS[0])}
 
 
 def provider() -> str:
-    return current()["provider"]
+    return "gemini"
 
 
 def models() -> list:
@@ -116,81 +96,102 @@ def label() -> str:
 
 
 def base_url() -> str:
-    c = current()
-    return c["base_url"] or PROVIDERS.get(c["provider"], ("", ""))[1]
+    return PROVIDERS["gemini"][1]
 
 
 def ready() -> bool:
+    return analysis_ready() and groq_ready()
+
+
+def analysis_ready() -> bool:
     c = current()
-    return bool(c["provider"] in PROVIDERS and c["models"] and base_url() and (c["key"] or c["provider"] in NO_KEY))
+    return bool(c["models"] and c["key"])
+
+
+def groq_ready() -> bool:
+    c = groq_current()
+    return bool(c["models"] and c["key"] and c["transcription_model"])
 
 
 def public() -> dict:
-    """What the settings page may see. The key itself never leaves the server: only whether there is one, and
-    its last four characters so the owner can tell which key it is."""
-    c = current()
-    return {"provider": c["provider"], "models": c["models"], "base_url": c["base_url"], "has_key": bool(c["key"]),
-            "key_hint": c["key"][-4:] if len(c["key"]) >= 12 else "", "ready": ready(), "label": label(),
-            "saved_here": bool(_from_dashboard().get("provider")),
-            "providers": [{"id": k, "label": v[0], "address": v[1], "needs_key": k not in NO_KEY, "key_url": v[3], "example": v[4]}
-                          for k, v in PROVIDERS.items()]}
+    """Settings metadata only; key values never leave the server."""
+    g, q = current(), groq_current()
+    return {"ready": ready(),
+            "providers": [{"id": k, "label": v[0], "address": v[1], "needs_key": True,
+                           "key_url": v[3], "example": v[4]} for k, v in PROVIDERS.items()],
+            "gemini": {"models": g["models"], "has_key": bool(g["key"]), "ready": analysis_ready()},
+            "groq": {"models": q["models"], "transcription_model": q["transcription_model"],
+                     "has_key": bool(q["key"]), "ready": groq_ready()}}
+
+
+def _write_settings(data: dict):
+    with _lock:
+        f = _file()
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        tmp.replace(f)
+        _saved["at"] = None
+        _cache.clear()
+
+
+def _model_list(model_ids) -> list:
+    if isinstance(model_ids, str):
+        model_ids = model_ids.split(",")
+    ms = [str(m).strip()[:120] for m in (model_ids or []) if str(m).strip()][:5]
+    if not ms or any(not re.fullmatch(r"[\w.\-:/@]+", m) for m in ms):
+        raise ValueError("Enter one or more valid model ids.")
+    return ms
+
+
+def save_settings(gemini_models=None, gemini_key=None, groq_models=None, groq_key=None,
+                  transcription_model=None, remove_gemini=False, remove_groq=False) -> dict:
+    """Save only Gemini and Groq configurations, retaining keys left blank in the form."""
+    old_g, old_q = current(), groq_current()
+    gm = _model_list(gemini_models if gemini_models is not None else old_g["models"])
+    qm = _model_list(groq_models if groq_models is not None else old_q["models"])
+    tm = str(transcription_model or old_q["transcription_model"]).strip()
+    if not re.fullmatch(r"[\w.-]{1,120}", tm):
+        raise ValueError("Choose a valid Groq Whisper model.")
+    gk = "" if remove_gemini else (str(gemini_key).strip()[:400] if gemini_key else old_g["key"])
+    qk = "" if remove_groq else (str(groq_key).strip()[:400] if groq_key else old_q["key"])
+    env_g = os.environ.get("GEMINI_API_KEY", "").strip() or config.gemini_key()
+    env_q = os.environ.get("GROQ_API_KEY", "").strip()
+    _write_settings({"gemini": {"models": gm, "key": gk if not env_g else ""},
+                     "groq": {"models": qm, "transcription_model": tm, "key": qk if not env_q else ""}})
+    return public()
 
 
 def save(provider_id: str, model_ids, address: str = "", new_key=None) -> dict:
     """Save the choice made in the dashboard. `new_key` None keeps the key that is already there (the page never
     has it to send back); an empty string removes it."""
     p = ALIASES.get(str(provider_id or "").strip().lower(), str(provider_id or "").strip().lower())
-    if p not in PROVIDERS:
-        raise ValueError("Choose one of the AI services in the list.")
-    if isinstance(model_ids, str):
-        model_ids = model_ids.split(",")
-    ms = [str(m).strip()[:120] for m in (model_ids or []) if str(m).strip()][:5]
-    if not ms:
-        raise ValueError("Enter the model to use.")
-    if any(not re.fullmatch(r"[\w.\-:/@]+", m) for m in ms):
-        raise ValueError("A model id has letters, digits and . - : / only.")
-    address = str(address or "").strip().rstrip("/")[:300]
-    if address and not re.fullmatch(r"https?://[^\s]+", address):
-        raise ValueError("The address has to start with http:// or https://")
-    if p == "custom" and not address:
-        raise ValueError("A custom service needs its address, for example http://127.0.0.1:1234/v1")
-    old = current()
-    gemini_env_key = os.environ.get("GEMINI_API_KEY", "").strip() if p == "gemini" else ""
-    if new_key is None and old["provider"] == p:
-        k = old["key"]
-        if gemini_env_key:
-            saved = _from_dashboard()
-            saved_provider = ALIASES.get(str(saved.get("provider") or "").strip().lower(),
-                                         str(saved.get("provider") or "").strip().lower())
-            k = str(saved.get("key") or "") if saved_provider == p else ""
+    if p not in ("gemini", "groq"):
+        raise ValueError("Only Gemini and Groq are supported.")
+    _model_list(model_ids)
+    if p == "gemini":
+        return save_settings(gemini_models=model_ids, gemini_key=new_key)
+    return save_settings(groq_models=model_ids, groq_key=new_key)
+
+
+def remove_key(provider_id="gemini") -> dict:
+    """Forget a saved key; an environment-provided key remains available."""
+    g, q = current(), groq_current()
+    if provider_id == "gemini":
+        g["key"] = ""
+    elif provider_id == "groq":
+        q["key"] = ""
     else:
-        k = str(new_key or "").strip()[:400]
-    if not k and p not in NO_KEY and not gemini_env_key:
-        raise ValueError("Paste the key for this service.")
-    with _lock:
-        f = _file()
-        tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"provider": p, "models": ms, "base_url": address, "key": k}), encoding="utf-8")
-        try:
-            os.chmod(tmp, 0o600)        # the key is only for whoever runs the server
-        except OSError:
-            pass
-        tmp.replace(f)
-        _saved["at"] = None
-    return public()
-
-
-def remove_key() -> dict:
-    """Forget the saved key; an environment-provided Gemini key remains available."""
-    c = current()
-    with _lock:
-        f = _file()
-        tmp = f.with_suffix(".tmp")
-        data = {"provider": c["provider"], "models": c["models"], "base_url": c["base_url"], "key": ""}
-        tmp.write_text(json.dumps(data), encoding="utf-8")
-        tmp.replace(f)
-        _saved["at"] = None
-        _checked.clear()
+        raise ValueError("Choose Gemini or Groq.")
+    env_g = os.environ.get("GEMINI_API_KEY", "").strip()
+    env_q = os.environ.get("GROQ_API_KEY", "").strip()
+    _write_settings({"gemini": {"models": g["models"], "key": "" if env_g else g["key"]},
+                     "groq": {"models": q["models"], "transcription_model": q["transcription_model"],
+                              "key": "" if env_q else q["key"]}})
+    _checked.clear()
     clear_problem()
     return public()
 
@@ -201,19 +202,15 @@ def list_models(provider_id=None, address=None, with_key=None) -> list:
     p = ALIASES.get(str(provider_id or c["provider"]).lower(), str(provider_id or c["provider"]).lower())
     if p not in PROVIDERS:
         raise ValueError("Choose one of the AI services in the list.")
-    k = str(with_key or "").strip() or (c["key"] if c["provider"] == p else "")
-    base = str(address or "").strip().rstrip("/") or (c["base_url"] if c["provider"] == p else "") or PROVIDERS[p][1]
-    if not base:
-        raise ValueError("Enter the service's address first.")
+    k = str(with_key or "").strip() or (current()["key"] if p == "gemini" else groq_current()["key"])
+    base = PROVIDERS[p][1]
     how = PROVIDERS[p][2]
     if how == "gemini":
         r = httpx.get(base, params={"pageSize": 200}, headers={"x-goog-api-key": k}, timeout=10)
-    elif how == "anthropic":
-        r = httpx.get(f"{base}/models", params={"limit": 200}, headers={"x-api-key": k, "anthropic-version": "2023-06-01"}, timeout=20)
     else:
         r = httpx.get(f"{base}/models", headers={"Authorization": f"Bearer {k}"} if k else {}, timeout=20)
     if r.status_code != 200:
-        raise AIError(f"HTTP {r.status_code} {r.text[:200].replace(k or chr(0), '<key>')}")
+        raise AIError(f"HTTP {r.status_code} {_redact(r.text[:200])}")
     data = r.json()
     if how == "gemini":
         found = []
@@ -283,8 +280,7 @@ def _writes_text(model_id: str) -> bool:
 
 
 def _serves_chat(m: dict) -> bool:
-    """Some catalogs say which endpoints each model serves (NVIDIA marks its decision and system models this way,
-    beside the chat models). When an entry has that list, keep only models that include chat completions."""
+    """Some provider catalogs list supported endpoints; keep only models that support chat completions."""
     ends = m.get("supported_endpoints")
     if isinstance(ends, str):
         ends = [ends]
@@ -314,14 +310,15 @@ def test() -> dict:
     """One tiny request with the settings in use, to prove the key, the address and the model all work. Every
     chosen model is tried in turn, as clipping does, so a retired first choice does not stop a working one."""
     ms = models()
-    if not ready():
-        raise ValueError("Save a service, a model and a key first.")
+    if not analysis_ready():
+        raise ValueError("Save a Gemini model and key first.")
     import time
     failed, busy = None, None
     for model in ms:
         for attempt in (1, 2):
             try:
-                out, sent, wrote = call(model, 'Answer with a JSON array that holds the single string "ok".', {"type": "ARRAY", "items": {"type": "STRING"}})
+                out, sent, wrote = call(model, 'Answer with a JSON array that holds the single string "ok".',
+                                        {"type": "ARRAY", "items": {"type": "STRING"}}, use_cache=False)
                 clear_problem()
                 return {"ok": True, "model": model, "tokens": sent + wrote, "answer": str(out)[:80]}
             except Exception as e:  # noqa: BLE001
@@ -344,11 +341,30 @@ def test() -> dict:
     return {"ok": True, "busy": True, "model": busy, "tokens": 0, "answer": ""}
 
 
+def test_groq() -> dict:
+    """Check the configured Groq text model without exposing its key."""
+    if not groq_ready():
+        raise ValueError("Save a Groq model and key first.")
+    error = None
+    for model in groq_current()["models"]:
+        try:
+            out, sent, wrote = groq_call(
+                model, 'Answer with a JSON array that holds the single string "ok".',
+                {"type": "ARRAY", "items": {"type": "STRING"}}, use_cache=False)
+            return {"ok": True, "model": model, "tokens": sent + wrote, "answer": str(out)[:80]}
+        except Exception as e:  # noqa: BLE001
+            error = e
+    if error:
+        note_problem(error, "groq")
+        raise error
+    raise ValueError("No Groq text model is configured.")
+
+
 class AIError(RuntimeError):
     """A failed AI call. `wait` is how many seconds the service asked us to wait before trying again, when it
     said so (a Retry-After header, or Gemini's retryDelay)."""
     def __init__(self, message, wait=None, daily=False):
-        super().__init__(message)
+        super().__init__(_redact(message))
         self.wait = wait
         self.daily = daily        # the limit is for the whole day, so waiting a minute won't help
 
@@ -360,18 +376,17 @@ class Unreadable(AIError):
         self.sent, self.wrote = sent, wrote
 
 
-problem = {"text": "", "at": 0.0}       # why the AI last failed, for the dashboard; cleared when it answers again
+problem = {"text": "", "at": 0.0, "provider": ""}  # why the last provider failed
 
 
-class Busy(RuntimeError):
-    """The AI on this machine was answering other live streams the whole time this one waited. Not a fault: that
-    check is skipped, so it does not raise the warning on the dashboard."""
-
-
-# Ollama answers only as many questions at once as it has slots. Sending more just makes them wait inside Ollama
-# until the live timeout cuts them off, and each of those looked like "couldn't reach Ollama". So a live question
-# waits for a slot here, and one that cannot get a slot in time is skipped instead of failing.
-_local_gate = threading.BoundedSemaphore(config.LOCAL_AI_SLOTS)
+def _redact(value) -> str:
+    text = str(value or "")
+    for secret in (os.environ.get("GEMINI_API_KEY", ""), os.environ.get("GROQ_API_KEY", ""),
+                   os.environ.get("CLIPPULSE_AI_KEY", ""), os.environ.get("CLIPPULSE_GROQ_API_KEY", ""),
+                   key(), groq_current()["key"]):
+        if secret:
+            text = text.replace(secret, "<key>")
+    return re.sub(r"\b(?:gsk_[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{20,})\b", "<key>", text)
 
 
 def is_busy(e) -> bool:
@@ -379,32 +394,24 @@ def is_busy(e) -> bool:
     return bool(re.search(r"\bHTTP 5\d\d\b", str(e)))
 
 
-def _endpoint_missing(service: str, who: str) -> str:
+class Busy(RuntimeError):
+    """The live request was skipped because its time budget ran out."""
+
+
+def _endpoint_missing(service: str) -> str:
     """A 404 to the chat request itself: the model, account or address can't use chat completions."""
-    extra = ""
-    if who == "nvidia":
-        extra = (" If every model does this, ask NVIDIA to enable the Public API Endpoints permission for your "
-                 "account.")
-    elif who == "custom":
-        extra = " Check the service's address on the AI page."
     return (f"{service} answered 404 for the chat request. The key works for listing models, but this model or "
             f"account can't use chat completions (some listed models are retired or meant for a different "
-            f"endpoint). Pick another model on the AI page.{extra}")
+            "endpoint). Pick another model on the AI page.")
 
 
 def explain(e, about: str = "") -> str:
     """What went wrong with an AI call, in words the owner can act on."""
-    if isinstance(e, Busy):
-        return ""
     if isinstance(e, Unreadable):
         return str(e)                           # written in plain words where the answer was read
     text, low = str(e), str(e).lower()
     who = ALIASES.get(about, about) if about else provider()      # the service being asked about
     service = PROVIDERS.get(who, ("The AI service",))[0]
-    if who == "ollama" and isinstance(e, httpx.ReadTimeout):
-        # Ollama was reached and started answering: it is running, just too slow for the work given to it
-        return ("Ollama is running but answers too slowly for this many recordings at once. Record fewer streams, "
-                "pick a smaller model on the AI page, or allow a longer wait (CLIPPULSE_LIVE_AI_TIMEOUT).")
     name = getattr(e, "model", "") or (models() or ["?"])[0]
     m = re.match(r"HTTP (\d{3})\b", text)
     status = m.group(1) if m else ""
@@ -418,35 +425,33 @@ def explain(e, about: str = "") -> str:
     if not refused_setting and (status == "410" or "no longer available" in low or "deprecated" in low or "retired" in low
                                 or "discontinued" in low or "end of life" in low or "end-of-life" in low):
         return f"{service} has retired \"{name}\" (or it isn't available to new keys). Open the AI page, press Find models and pick a newer model."
-    # The service answered 404 to the chat address/model endpoint itself (NVIDIA does this for models on other
-    # endpoints or not enabled for the account): that is not an unknown model name.
+    # A 404 from the chat endpoint itself is different from an unknown model name.
     if status == "404" and ("page not found" in low or "not found for account" in low or ("function" in low and "not found" in low)):
-        return _endpoint_missing(service, who)
+        return _endpoint_missing(service)
     # Only a 404 that is about a model says the model is unknown. A 400 like "API key not found" or a stray
     # "404" inside some other message must not be reported as an unknown model.
     if (status == "404" and "model" in low) or (not status and ("404" in text or "not found" in low or "does not exist" in low or "unknown model" in low or "not_found" in low)) \
             or (status and "is not found for api version" in low):
         return f"{service} doesn't know the model \"{name}\". Open the AI page, press Find models and pick one from the list."
     if status == "404":
-        return _endpoint_missing(service, who)
+        return _endpoint_missing(service)
     if "did not answer with json" in low:
         return f"{service} answered, but not with the JSON ClipPulse needs. Try again, or pick another model on the AI page."
     if "429" in text or "quota" in low or "rate limit" in low or "exhausted" in low:
         return f"{service} says the key has hit its limit or has no credit left. Check the account with {service}, or try again later."
     if "connect" in low or "timed out" in low or "timeout" in low or "getaddrinfo" in low or "refused" in low or "nodename" in low or "servname" in low or "nameresolutionerror" in low or "name resolution" in low:
-        return f"ClipPulse couldn't reach {service}. Check the internet connection" + (" and that Ollama is running." if who == "ollama" else ".")
+        return f"ClipPulse couldn't reach {service}. Check the internet connection."
     return ""
 
 
-def note_problem(e):
-    import time
-    why = explain(e)
+def note_problem(e, about=""):
+    why = explain(e, about)
     if why:
-        problem.update(text=why, at=time.time())
+        problem.update(text=why, at=time.time(), provider=about or provider())
 
 
 def clear_problem():
-    problem.update(text="", at=0.0)
+    problem.update(text="", at=0.0, provider="")
 
 
 def asked_wait(r) -> float | None:
@@ -454,15 +459,21 @@ def asked_wait(r) -> float | None:
     try:
         v = (r.headers.get("retry-after") or "").strip()
         if v:
-            return max(0.0, float(v))
-    except (ValueError, AttributeError):
+            try:
+                return max(0.0, float(v))
+            except ValueError:
+                from email.utils import parsedate_to_datetime
+                return max(0.0, parsedate_to_datetime(v).timestamp() - time.time())
+    except (ValueError, AttributeError, TypeError, OverflowError):
         pass
     m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', getattr(r, "text", "") or "")
     return float(m.group(1)) if m else None
 
 
-def _fail(r, model):
-    text = r.text[:300].replace(key() or "\0", "<key>")
+def _fail(r, model, secret=None):
+    text = _redact(r.text[:300])
+    if secret:
+        text = text.replace(secret, "<key>")
     limited = r.status_code in (429, 503)
     raise AIError(f"HTTP {r.status_code} {text}", wait=asked_wait(r) if limited else None,
                   daily=limited and bool(re.search(r"PerDay|per day|daily", r.text or "", re.I)))
@@ -543,95 +554,112 @@ def _parse(text):
 
 
 # ---------------------------------------------------------------- one call
-def call(model: str, prompt: str, schema: dict, timeout: float | None = None, temperature: float = 0.4,
-         images=None, thinking: str = ""):
-    """Ask one model. Returns (the parsed JSON answer, tokens sent, tokens written back).
+def _cache_identity(provider_id, model, prompt, schema, task, images=None, audio=None, settings=None):
+    media = [(hashlib.sha256(raw).hexdigest(), typ) for raw, typ in (images or [])]
+    if audio:
+        media.append((hashlib.sha256(audio[0]).hexdigest(), audio[1]))
+    identity = json.dumps([provider_id, model, prompt, schema, task, media, settings or {}],
+                          sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(identity.encode()).hexdigest()
 
-    `timeout` is how long one answer may take. A live stream passes a short one, because a slow
-    answer must not stop the recording. `images`: pictures shown with the question, as (bytes, type) pairs,
-    for the models that can look at them. `thinking` is only understood by Gemini (a number is a thinking
-    budget, a word a thinking level) and is left out for every other service."""
-    how = PROVIDERS[provider()][2]
-    if how == "gemini":
-        return _gemini(model, prompt, schema, timeout, temperature, images=images, thinking=thinking)
-    return {"openai": _openai, "anthropic": _anthropic}[how](model, prompt, schema, timeout, temperature, images=images)
+
+def _cached(identity, make, use_cache):
+    if not use_cache:
+        return make()
+    with _cache_lock:
+        gate = _cache_key_locks.setdefault(identity, threading.Lock())
+    with gate:
+        now = time.time()
+        with _cache_lock:
+            saved = _cache.get(identity)
+            if saved and now - saved[0] < CACHE_SECONDS:
+                return saved[1], 0, 0
+            _cache.pop(identity, None)
+        result = make()
+        with _cache_lock:
+            _cache[identity] = (now, result[0])
+            if len(_cache) > CACHE_MAX:
+                oldest = sorted(_cache, key=lambda k: _cache[k][0])[:len(_cache) - CACHE_MAX]
+                for k in oldest:
+                    _cache.pop(k, None)
+                    _cache_key_locks.pop(k, None)
+        return result
+
+
+def call(model: str, prompt: str, schema: dict, timeout: float | None = None, temperature: float = 0.4,
+         images=None, audio=None, thinking: str = "", use_cache=True, task="analysis"):
+    """Ask Gemini for analysis JSON. Calls with identical inputs share a one-day cached result."""
+    identity = _cache_identity("gemini", model, prompt, schema, task, images=images, audio=audio,
+                               settings={"temperature": temperature, "thinking": thinking})
+    return _cached(identity, lambda: _gemini(model, prompt, schema, timeout, temperature, images=images,
+                                              audio=audio, thinking=thinking), use_cache)
+
+
+def groq_call(model: str, prompt: str, schema: dict, timeout: float | None = None, temperature: float = 0.4,
+              use_cache=True, task="lightweight"):
+    """Ask Groq for a small text task using the configured Groq key."""
+    identity = _cache_identity("groq", model, prompt, schema, task, settings={"temperature": temperature})
+    return _cached(identity, lambda: _groq(model, prompt, schema, timeout, temperature), use_cache)
+
+
+def groq_transcribe(audio: bytes, lang: str = "", timeout: float = 180, model: str | None = None) -> list:
+    """Transcribe a WAV payload with Groq Whisper and return word-level timestamps."""
+    if not groq_ready():
+        raise ValueError("Save a Groq API key in AI settings before transcribing.")
+    chosen = model or groq_current()["transcription_model"]
+    identity = _cache_identity("groq", chosen, lang, {}, "transcription", audio=(audio, "audio/wav"))
+
+    def request():
+        secret = groq_current()["key"]
+        fields = [("model", chosen), ("response_format", "verbose_json"), ("timestamp_granularities[]", "word")]
+        if re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z]{2})?", lang or ""):
+            fields.append(("language", lang.split("-")[0]))
+        for attempt in range(3):
+            try:
+                response = httpx.post(
+                    f"{config.GROQ_BASE_URL}/audio/transcriptions",
+                    headers={"Authorization": f"Bearer {secret}"},
+                    data=fields,
+                    files={"file": ("audio.wav", audio, "audio/wav")},
+                    timeout=timeout,
+                )
+            except httpx.HTTPError as e:
+                if attempt == 2:
+                    raise AIError(_redact(str(e))) from e
+                time.sleep(2 ** attempt)
+                continue
+            if response.status_code == 200:
+                data = response.json()
+                words = data.get("words") or []
+                from . import usage
+                usage.record(0, 0, "Audio transcription", "Groq", chosen, "transcription")
+                return [{"w": re.sub(r"[\x00-\x1f\x7f]+", " ", str(w.get("word") or "")).strip()[:60],
+                         "s": round(float(w.get("start") or 0), 2), "e": round(float(w.get("end") or 0), 2)}
+                        for w in words if str(w.get("word") or "").strip()]
+            wait = asked_wait(response)
+            daily = response.status_code == 429 and bool(re.search(r"per ?day|daily|per_day", response.text, re.I))
+            if response.status_code not in (429, 503) or daily or attempt == 2:
+                _fail(response, chosen, secret)
+            time.sleep(min(wait if wait is not None else 2 ** attempt, 60))
+        raise AIError("Groq did not return a transcription.")
+
+    return _cached(identity, lambda: (request(), 0, 0), True)[0]
 
 
 # ---------------------------------------------------------------- Gemini only: hearing sound
-# Gemini can listen to a stretch of audio: that is how a decided clip gets its exact cut and its captions from the
-# sound itself, and how words in languages the local speech model doesn't know get their exact times. The other
-# services can't, so these return None for them and the local transcript is used as it is.
-def _env_list(name: str) -> list:
-    return [m.strip() for m in os.environ.get(name, "").split(",") if m.strip()]
-
-
-def _env_is_current() -> bool:
-    """The extra model settings in .env belong to the service .env names. Once another one is picked in the
-    dashboard, they no longer apply."""
-    p = str(config.AI_PROVIDER or "").strip().lower()
-    return provider() == ALIASES.get(p, p)
-
-
+# Gemini can listen to a stretch of audio for final clip review; Groq Whisper transcribes source videos.
 def can_hear() -> bool:
-    """Can the AI in use listen to audio? Only Gemini can."""
-    return ready() and provider() == "gemini"
-
-
-def audio_models() -> list:
-    """The models that listen (CLIPPULSE_AI_AUDIO_MODELS), else the usual ones. Empty when the service can't hear."""
-    if not can_hear():
-        return []
-    return (_env_list("CLIPPULSE_AI_AUDIO_MODELS") if _env_is_current() else []) or models()
+    """Gemini can review audio on a finished clip; Groq Whisper transcribes source videos."""
+    return analysis_ready()
 
 
 def fix_models() -> list:
-    """The models for small, simple jobs like proofreading captions (CLIPPULSE_AI_FIX_MODELS), else the usual ones."""
-    return (_env_list("CLIPPULSE_AI_FIX_MODELS") if _env_is_current() else []) or models()
-
-
-def fix_thinking() -> str:
-    """How much a Gemini model thinks on those small jobs (CLIPPULSE_AI_FIX_THINKING); nothing for other services."""
-    return os.environ.get("CLIPPULSE_AI_FIX_THINKING", "").strip() if provider() == "gemini" and _env_is_current() else ""
-
-
-def timing_model() -> str:
-    """Gemini's speech-to-text model that times each word in any language (CLIPPULSE_AI_TIMING_MODEL), or ""."""
-    return os.environ.get("CLIPPULSE_AI_TIMING_MODEL", "").strip() if can_hear() and _env_is_current() else ""
+    """Models used for lightweight text processing."""
+    return groq_current()["models"]
 
 
 def hear(model: str, prompt: str, audio: tuple, schema: dict, timeout: float | None = None, temperature: float = 0.4):
-    """Ask a Gemini model about a stretch of sound (bytes, type): (answer, tokens sent, tokens written), or None
-    when the service in use can't listen."""
-    if not can_hear() or not audio:
-        return None
-    return _gemini(model, prompt, schema, timeout, temperature, audio=audio)
-
-
-def word_times(audio: tuple, lang: str = "", timeout: float = 180):
-    """Each word said in this sound with its start and end, from Gemini's speech-to-text model: ([{"w", "s", "e"}],
-    tokens sent, tokens written), or None when there is no such model in use."""
-    model = timing_model()
-    if not model or not audio:
-        return None
-    tc = {"mode": {"type": "verbatim", "timestamp_granularities": ["word"]}}
-    if re.fullmatch(r"[a-z]{2,3}(-[A-Za-z]{2})?", lang or ""):
-        tc["language_codes"] = [lang]
-    body = {"model": "models/" + _gem(model), "generation_config": {"transcription_config": tc},
-            "input": [{"type": "audio", "data": base64.b64encode(audio[0]).decode(), "mime_type": audio[1]}]}
-    url = os.environ.get("CLIPPULSE_AI_INTERACTIONS", "").strip() or base_url().rsplit("/models", 1)[0] + "/interactions"
-    r = httpx.post(url, json=body, headers={"x-goog-api-key": key()}, timeout=timeout)
-    if r.status_code != 200:
-        _fail(r, model)
-    data = r.json()
-    u = data.get("usage") or {}
-    sent = int(u.get("total_input_tokens") or 0)
-    wrote = int(u.get("total_output_tokens") or 0) + int(u.get("total_thought_tokens") or 0)
-    num = lambda v: float(str(v or "0").rstrip("s") or 0)                                   # noqa: E731
-    found = [{"w": re.sub(r"[\x00-\x1f\x7f]+", " ", str(a.get("text") or "")).strip()[:60],
-              "s": round(num(a.get("start_offset")), 2), "e": round(num(a.get("end_offset")), 2)}
-             for step in data.get("steps") or [] for part in step.get("content") or [] for a in part.get("annotations") or []
-             if a.get("type") == "word_info" and str(a.get("text") or "").strip()]
-    return found, sent, wrote
+    return call(model, prompt, schema, timeout, temperature, audio=audio, task="final_analysis")
 
 
 def _gemini_text(data):
@@ -645,17 +673,14 @@ def _gemini_text(data):
 
 
 def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, int, int]:
-    """Ask one model about one picture: (the answer as text, tokens in, tokens out).
-
-    Nothing is broken by a service that cannot look at pictures, or a model that is only text: the answer
-    comes back empty, or says something the caller does not understand, and the caller carries on without
-    it. The picture is a JPEG, passed as base64 inside the ordinary message."""
-    if not ready() or not image or not models():
+    """Ask Gemini about one picture."""
+    if not analysis_ready() or not image or not models():
         return "", 0, 0
     model = models()[0]
-    b64 = base64.b64encode(image).decode()
-    how = PROVIDERS[provider()][2]
-    if how == "gemini":
+    identity = _cache_identity("gemini", model, prompt, {}, "image-analysis", images=[(image, "image/jpeg")])
+
+    def inspect_image():
+        b64 = base64.b64encode(image).decode()
         body = {"contents": [{"role": "user", "parts": [
             {"text": prompt},
             {"inline_data": {"mimeType": "image/jpeg", "data": b64}}]}]}
@@ -668,30 +693,7 @@ def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, i
         u = data.get("usageMetadata", {})
         sent = int(u.get("promptTokenCount") or 0)
         return text, sent, max(0, int(u.get("totalTokenCount") or 0) - sent)
-    if how == "anthropic":
-        body = {"model": model, "max_tokens": SEE_TOKENS, "messages": [{"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}},
-            {"type": "text", "text": prompt}]}]}
-        r = httpx.post(f"{base_url()}/messages", json=body, timeout=timeout or 120,
-                       headers={"x-api-key": key(), "anthropic-version": "2023-06-01"})
-        if r.status_code != 200:
-            _fail(r, model)
-        data = r.json()
-        text = "".join(p.get("text", "") for p in data.get("content") or [] if p.get("type") == "text")
-        u = data.get("usage") or {}
-        return text, int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0)
-    headers = {"Authorization": f"Bearer {key()}"} if key() else {}
-    body = {"model": model, "stream": False, "messages": [{"role": "user", "content": [
-        {"type": "text", "text": prompt},
-        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + b64}}]}]}
-    r = httpx.post(f"{base_url()}/chat/completions", json=body, headers=headers, timeout=timeout or 120)
-    if r.status_code != 200:
-        _fail(r, model)
-    data = _openai_body(r)
-    choices = data.get("choices") or []
-    text = ((choices[0].get("message") or {}).get("content") or "") if choices else ""
-    u = data.get("usage") or {}
-    return text, int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
+    return _cached(identity, inspect_image, True)
 
 
 def _gem(model: str) -> str:
@@ -750,133 +752,24 @@ def _gemini(model, prompt, schema, timeout=None, temperature=0.4, images=None, a
     return parsed, sent, wrote
 
 
-def _openai_body(r):
-    """The answer, whether the service sent plain JSON or an event stream.
-
-    Some OpenAI-compatible servers answer with a stream of events unless the
-    request says otherwise, so the answer is read from whichever shape arrived.
-    A model that answers with a tool call instead of a message leaves the JSON in
-    the call's arguments, so that is used too."""
-    try:
-        data = r.json()
-    except ValueError:
-        data = _from_events(r.text)
-    for ch in data.get("choices") or []:
-        msg = ch.get("message") or {}
-        if (msg.get("content") or "").strip():
-            continue
-        for call in msg.get("tool_calls") or []:
-            args = (call.get("function") or {}).get("arguments")
-            if args:
-                msg["content"] = args
-                break
-    return data
+def _groq_body(r):
+    return r.json()
 
 
-def _from_events(text: str) -> dict:
-    """Read an answer out of a server-sent event stream."""
-    parts, usage, calls = [], {}, {}
-    for line in (text or "").splitlines():
-        line = line.strip()
-        if not line.startswith("data:"):
-            continue
-        chunk = line[5:].strip()
-        if not chunk or chunk == "[DONE]":
-            continue
-        try:
-            d = json.loads(chunk)
-        except ValueError:
-            continue
-        usage = d.get("usage") or usage
-        for ch in d.get("choices") or []:
-            for piece in ((ch.get("message") or {}), (ch.get("delta") or {})):
-                if piece.get("content"):
-                    parts.append(piece["content"])
-                for call in piece.get("tool_calls") or []:
-                    i = call.get("index", 0)
-                    calls[i] = calls.get(i, "") + ((call.get("function") or {}).get("arguments") or "")
-    message = {"content": "".join(parts)}
-    if not message["content"] and calls:
-        message["content"] = "".join(calls.values())
-    return {"choices": [{"message": message}], "usage": usage}
-
-
-def _openai(model, prompt, schema, timeout=None, temperature=0.4, images=None):
-    headers = {"Authorization": f"Bearer {key()}"} if key() else {}
+def _groq(model, prompt, schema, timeout=None, temperature=0.4):
+    groq_key_value = groq_current()["key"]
+    headers = {"Authorization": f"Bearer {groq_key_value}"}
     content = _wrapped(prompt, schema)
-    if images:
-        content = [{"type": "text", "text": content}] + [
-            {"type": "image_url", "image_url": {"url": f"data:{typ};base64," + base64.b64encode(raw).decode()}} for raw, typ in images]
     body = {"model": model, "messages": [{"role": "user", "content": content}], "stream": False}
-    # Most services accept these two extras; a few models refuse one of them, so they are dropped on a refusal.
-    extras = [{"temperature": temperature, "response_format": {"type": "json_object"}}, {"response_format": {"type": "json_object"}}, {}]
-    if provider() in LOCAL_THINKERS:
-        # A model on this machine that "thinks" first (Qwen 3, DeepSeek R1...) can spend its whole answer allowance
-        # thinking and send back nothing. Thinking is switched off and the answer gets plenty of room; a server that
-        # refuses these settings is simply asked again without them.
-        room = {"max_tokens": LOCAL_ANSWER_TOKENS, "reasoning_effort": "none", "think": False}
-        extras = [{**room, **e} for e in extras[:2]] + extras
-    r = None
-    budget = timeout or 180
-    # Only a live call (one that passes its own short timeout) waits for a slot on Ollama; an ordinary video never does.
-    gated = provider() == "ollama" and timeout is not None
-    if gated:
-        import time
-        # A question may wait for a slot only as long as still leaves the answer its usual time. Starting one with
-        # less just gets it cut off half-way, and the half-answer slows every other stream while it runs.
-        reserve = min(budget, config.LOCAL_AI_ANSWER_SECS)
-        began = time.monotonic()
-        if not _local_gate.acquire(timeout=max(budget - reserve, 0.01)):
-            raise Busy("The AI on this machine was busy with other streams, so this check was skipped.")
-        budget = max(budget - (time.monotonic() - began), reserve)
-    try:
-        for extra in extras:
-            r = httpx.post(f"{base_url()}/chat/completions", json={**body, **extra}, headers=headers, timeout=budget)
-            if r.status_code not in (400, 422):
-                break
-    finally:
-        if gated:
-            _local_gate.release()
+    body["temperature"] = temperature
+    r = httpx.post(f"{config.GROQ_BASE_URL}/chat/completions", json=body, headers=headers, timeout=timeout or 180)
     if r.status_code != 200:
-        _fail(r, model)
-    data = _openai_body(r)
+        _fail(r, model, groq_key_value)
+    data = _groq_body(r)
     u = data.get("usage") or {}
     sent, wrote = int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
     first = (data.get("choices") or [{}])[0]
-    text = _without_thinking((first.get("message") or {}).get("content"))
+    text = str((first.get("message") or {}).get("content") or "").strip()
     if not text:
-        if first.get("finish_reason") == "length":
-            raise Unreadable("The model ran out of room before it answered (it may be a model that thinks first). "
-                             "Choose a model that doesn't, such as qwen2.5 or llama3.1, on the AI page.", sent, wrote)
         raise Unreadable("The model sent back an empty answer.", sent, wrote)
     return _parse(text), sent, wrote
-
-
-LOCAL_THINKERS = {"ollama", "lmstudio"}
-LOCAL_ANSWER_TOKENS = 8192
-
-
-def _without_thinking(text) -> str:
-    """The answer without a model's written-out thinking (<think>...</think>), which some local models put first."""
-    text = re.sub(r"(?is)<think>.*?</think>", "", str(text or ""))
-    return re.sub(r"(?is)^.*</think>", "", text).strip()
-
-
-def _anthropic(model, prompt, schema, timeout=None, temperature=0.4, images=None):
-    content = [{"type": "image", "source": {"type": "base64", "media_type": typ, "data": base64.b64encode(raw).decode()}}
-               for raw, typ in (images or [])] + [{"type": "text", "text": _wrapped(prompt, schema)}]
-    body = {"model": model, "max_tokens": 8192, "messages": [{"role": "user", "content": content}]}
-    # Some models refuse temperature ("deprecated for this model"), so it is dropped on a refusal and asked again,
-    # exactly as _openai does.
-    r = None
-    for extra in ({"temperature": temperature}, {}):
-        r = httpx.post(f"{base_url()}/messages", json={**body, **extra}, timeout=timeout or 180,
-                       headers={"x-api-key": key(), "anthropic-version": "2023-06-01"})
-        if r.status_code not in (400, 422):
-            break
-    if r.status_code != 200:
-        _fail(r, model)
-    data = r.json()
-    text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
-    u = data.get("usage") or {}
-    return _parse(text), int(u.get("input_tokens") or 0), int(u.get("output_tokens") or 0)

@@ -140,7 +140,7 @@ before = {str(p.relative_to(data)): p.stat().st_size for p in data.rglob("*") if
 
 # ---------------------------------------------------------------- the new code finds the folder from storage.json
 env = {k: v for k, v in os.environ.items() if not k.startswith("CLIPPULSE_") and k not in ("DATABASE_URL",)}
-env.update(CLIPPULSE_STORAGE_FILE=str(top / "storage.json"), CLIPPULSE_MODELS=os.environ.get("CLIPPULSE_MODELS", ""), PYTHONIOENCODING="utf-8")
+env.update(CLIPPULSE_STORAGE_FILE=str(top / "storage.json"), PYTHONIOENCODING="utf-8")
 r = subprocess.run([sys.executable, "-c", "from studio import config; print(config.DATA_DIR); print(config.ACCOUNTS)"], cwd=ROOT, env=env,
                    capture_output=True, text=True, encoding="utf-8")
 check("the folder chosen in Settings, Storage is found again (storage.json)", (r.stdout.splitlines() or [""])[0], str(data))
@@ -215,17 +215,12 @@ try:
     check("the clip's video can still be opened", got == (jd / "clips" / "clip01.mp4").read_bytes())
 
     st, a = api("/api/ai")
-    check("the AI service, model and key from ai.json are still set", (st, (a or {}).get("provider"), (a or {}).get("models"), (a or {}).get("has_key")),
-          (200, "openai", ["gpt-old-model"], True))
+    check("only supported AI services are shown after updating", (st, sorted(p["id"] for p in (a or {}).get("providers", []))),
+          (200, ["gemini", "groq"]))
     check("...and the key is never sent back", "sk-old-test-key" in json.dumps(a), False)
 
-    st, accs = api("/api/accounts")
-    check("the connected YouTube account is still connected", (st, [(x.get("platform"), x.get("name")) for x in (accs if isinstance(accs, list) else [])]),
-          (200, [("youtube", "My Channel")]))
-    check("...and its tokens never reach the page", "old-refresh-token" in json.dumps(accs), False)
-    st, sch = api(f"/api/schedule?start={now - 86400}&end={now + 30 * 86400}")
-    row = next((p for p in (sch or {}).get("posts", []) if p.get("id") == "0123456789abcdef"), {}) if isinstance(sch, dict) else {}
-    check("the post waiting to go out is still waiting", (st, row.get("status")), (200, "scheduled"))
+    check("social account and scheduling APIs are removed",
+          (api("/api/accounts")[0], api(f"/api/schedule?start={now - 86400}&end={now + 30 * 86400}")[0]), (404, 404))
 
     st, us = api("/api/usage")
     check("the AI use recorded before is still counted", (st, "5800" in json.dumps(us) or "5000" in json.dumps(us)), (200, True))

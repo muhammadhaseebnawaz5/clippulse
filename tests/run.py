@@ -22,17 +22,18 @@ def main() -> int:
     data = Path(tempfile.mkdtemp(prefix="clippulse-test-"))
     env = {**os.environ, "CLIPPULSE_DATA": str(data), "CLIPPULSE_PORT": str(PORT), "CLIPPULSE_PUBLIC_URL": BASE,
            "CLIPPULSE_HOST": "127.0.0.1", "CLIPPULSE_AUTO_RELOAD": "0", "DATABASE_URL": "",
-           "CLIPPULSE_ACCOUNTS": "1", "CLIPPULSE_FETCH_MODEL": "0", "CLIPPULSE_UPDATE_CHECK": "0",                   # these tests are about people signing in; tests/test_local.py covers the default
+           "CLIPPULSE_ACCOUNTS": "1", "CLIPPULSE_UPDATE_CHECK": "0",                   # these tests are about people signing in; tests/test_local.py covers the default
            # nothing outside this machine is contacted: no AI, no email, no Google sign-in
            "CLIPPULSE_SMTP_HOST": "", "CLIPPULSE_VERIFY_EMAIL": "1",   # the tests cover the confirm-your-email rule
            "GOOGLE_CLIENT_ID": "", "GOOGLE_CLIENT_SECRET": "", "GOOGLE_CLIENT_FILE": "", "PYTHONUNBUFFERED": "1",
-           "CLIPPULSE_AI_KEY": "", "CLIPPULSE_AI_KEY_FILE": "", "GEMINI_API_KEY": "", "CLIPPULSE_AI_MODELS": "",
+           "GEMINI_API_KEY": "", "CLIPPULSE_AI_MODELS": "", "GROQ_API_KEY": "",
            "CLIPPULSE_UPLOAD_PART_MB": "5", "CLIPPULSE_MAX_UPLOAD_MB": "64"}
     log = data / "server.log"
     failed = []
     with log.open("w", encoding="utf-8") as out:
-        # a stand-in AI: videos are only accepted with one set up, and nothing listens at this address
-        stand_in = {"CLIPPULSE_AI_PROVIDER": "ollama", "CLIPPULSE_AI_MODELS": "test-model", "CLIPPULSE_AI_BASE_URL": "http://127.0.0.1:9/v1"}
+        # stand-in keys let route tests enqueue videos without contacting either AI service
+        stand_in = {"GEMINI_API_KEY": "gemini-test-key-123456", "GROQ_API_KEY": "groq-test-key-123456",
+                    "CLIPPULSE_AI_MODELS": "gemini-3.5-flash-lite", "CLIPPULSE_GROQ_MODELS": "llama-3.3-70b-versatile"}
         server = subprocess.Popen([sys.executable, "-m", "studio.server"], cwd=ROOT, env={**env, **stand_in}, stdout=out, stderr=subprocess.STDOUT)
     try:
         for _ in range(90):
@@ -58,14 +59,12 @@ def main() -> int:
                 ("big uploads in pieces", ["tests/test_upload_parts.py", BASE]),
                 ("AI services", ["tests/test_ai.py"]),
                 ("the frame that follows the speaker", ["tests/test_track.py"]),
-                ("AI model lists and Save-and-test failures", ["tests/test_ai_catalog.py"]),
-                ("no sign-in, and the AI key from the dashboard", ["tests/test_local.py"]),
+                ("Gemini and Groq model lists", ["tests/test_ai_catalog.py"]),
+                ("no sign-in, secure AI settings and removed social routes", ["tests/test_local.py"]),
                 ("Hindi and Urdu captions in Roman letters", ["tests/test_roman.py"]),
                 ("turning captions off and back on", ["tests/test_captions.py"]),
                 ("ASS subtitle rendering", ["tests/test_render.py"]),
                 ("caption fonts: each bundled with its licence and really drawn", ["tests/test_fonts.py"]),
-                ("connecting YouTube, Instagram and TikTok", ["tests/test_connect.py"]),
-                ("every post credits the streamer", ["tests/test_credit.py"]),
                 ("the new-version notice", ["tests/test_updates.py"]),
                 ("updating a copy whose files were changed by hand", ["tests/test_update_own_changes.py"]),
                 ("no limits by default", ["tests/test_limits.py"]),
@@ -77,23 +76,18 @@ def main() -> int:
                 ("finding the facecam in a gaming stream", ["tests/test_facecam.py"]),
                 ("a small facecam in a busy game, wherever it is", ["tests/test_facecam_positions.py"]),
                 ("recording time: the buffer knows where each piece sits", ["tests/test_live_times.py"]),
-                ("fresh installs: ffmpeg, the speech model, AI errors", ["tests/test_tools.py"]),
+                ("fresh installs: ffmpeg and AI errors", ["tests/test_tools.py"]),
                 ("the storage folder: full drive, open, move", ["tests/test_storage.py"]),
                 ("security: visitor address, email addresses, Google sign-in, prompts", ["tests/test_hardening.py"]),
                 ("long logs, the machine monitor, failed recordings, admin day totals", ["tests/test_robustness.py"]),
-                ("speech models for other languages: Arabic, downloads, the second machine", ["tests/test_speech.py"]),
-                ("post text: write again with AI, edit, post without re-making", ["tests/test_post_text.py"]),
+                ("clip titles and descriptions: write again with AI and edit without re-making", ["tests/test_post_text.py"]),
                 ("live recording stops and empty stream URLs", ["tests/test_live.py"]),
                 ("deleting keeps what was not asked for; a stopped stream is skipped", ["tests/test_keep_on_delete.py"]),
-                ("content schedule: by day, moved, posted now, owner only", ["tests/test_schedule.py"]),
-                ("a campaign posts its clips by itself: score, gap, daily limit", ["tests/test_campaign_autopost.py"]),
                 ("templates: ready-made and own, picked per video or streamer, old looks kept", ["tests/test_templates.py"]),
                 ("podcast split screen: two people stacked, one full, switching with the camera", ["tests/test_split.py"]),
                 ("Twitch ads are left out of recordings", ["tests/test_adskip.py"]),
-                ("a YouTube post is posted once YouTube has processed it", ["tests/test_youtube_processing.py"]),
                 ("caption language: picked per video or streamer, translated line by line in sync", ["tests/test_caption_lang.py"]),
                 ("a style without captions or heading: never asked of the AI", ["tests/test_style_parts.py"]),
-                ("YouTube limits wait instead of failing; videos gone from YouTube stop showing as posted", ["tests/test_yt_limits.py"]),
                 ("video quality follows the style", ["tests/test_quality.py"]),
                 ("the streamer's cam found by the AI on real frames, checked", ["tests/test_facecam_ai.py"]),
                 ("admin account list, any size", ["tests/test_admin_users.py"]),
@@ -111,24 +105,19 @@ def main() -> int:
                 ("live recording without the recorder: drop, reconnect, end", ["tests/test_recorder_local.py"]),
                 ("a restart carries the same recording on: clock, transcript, clips", ["tests/test_recorder_resume.py"]),
                 ("campaign logo, tags and sentence titles", ["tests/test_campaign.py"]),
-                ("campaigns to earn from, read from Content Rewards", ["tests/test_campaigns.py"]),
+                ("campaigns and clip branding", ["tests/test_campaigns.py"]),
                 ("each campaign's own result rules", ["tests/test_campaign_rules.py"]),
                 ("YouTube keeps working when it refuses this server", ["tests/test_youtube_routes.py"]),
                 ("cancelling a video while it is being made", ["tests/test_cancel.py"]),
-                ("the speech machine starts fresh when its memory fills", ["tests/test_asr_worker.py"]),
-                ("the AI hears each decided clip (Gemini only); chat speed on Kick too", ["tests/test_listen.py"]),
                 ("live recording gets past the opening ad, and says when it is stuck", ["tests/test_live_recovery.py"]),
                 ("updating from an older ClipPulse: everything is still there", ["tests/test_upgrade.py"]),
                 ("the app icon and the updated message", ["tests/test_app_icon.py"]),
                 ("no working AI key, no clipping", ["tests/test_need_key.py"]),
-                ("models on this machine that think first; downloads retry a locked file", ["tests/test_local_models.py"]),
                 ("clip timestamps stay in order before ffmpeg runs", ["tests/test_clip_timestamps.py"]),
                 ("one clip out of a long HLS video (Twitch)", ["tests/test_hls_section.py"]),
                 ("a clip starts where it was cut, not on a repeated frame", ["tests/test_clip_start.py"]),
-                ("posting to X, LinkedIn and Threads with your own apps", ["tests/test_networks.py"]),
                 ("a clip's stretch that came back as a scrap is never cut into a clip", ["tests/test_piece_check.py"]),
                 ("Auto brand kit: the AI picks one ready-made look for a whole video", ["tests/test_autostyle.py"]),
-                ("TikTok: drafts, or a post with the person's own choices", ["tests/test_tiktok_choices.py"]),
                 ("a YouTube live stream that is refused is recorded from the streamer's Twitch or Kick", ["tests/test_live_elsewhere.py"]),
                 ("a re-trim inside the seconds drawn around a clip is only a cut", ["tests/test_quick_trim.py"]),
                 ("headings that move and tilt, and every ready-made brand kit draws", ["tests/test_heading_moves.py"]),
@@ -138,7 +127,7 @@ def main() -> int:
                 ("the Studio: music, cuts, text and captions drawn onto a made clip", ["tests/test_studio.py"]),
                 ("Full videos deleted after a set time, keeping each clip's stretch", ["tests/test_keep_videos.py"]),
                 ("Clips ready sooner: drawn in pieces on idle processors, the same as in one go", ["tests/test_pieces.py"]),
-                ("Russian: the GigaAM speech model, Cyrillic captions and fonts, \"клипни\"", ["tests/test_russian.py"])]
+                ("Russian and other captions stay in the right script", ["tests/test_russian.py"])]
         for name, args in runs:
             print(f"\n=== {name} ===", flush=True)
             r = subprocess.run([sys.executable, *args], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")

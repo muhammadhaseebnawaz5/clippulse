@@ -1,7 +1,7 @@
 """Where ClipPulse keeps everything: one folder, which the owner can see, open and move.
 
 Everything ClipPulse makes or downloads lives in one folder: the videos, the clips, the recordings, the list of
-creators, the database and the speech model. By default that is the "data" folder inside ClipPulse's own folder.
+creators and the database. By default that is the "data" folder inside ClipPulse's own folder.
 It can be moved (to a bigger drive, for instance) from Settings, Storage: the choice is written to storage.json,
 and the next time ClipPulse starts it moves what is there and carries on from the new place (see config.py; nothing
 is moved while ClipPulse is running, when files are open)."""

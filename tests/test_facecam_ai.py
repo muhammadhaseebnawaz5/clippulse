@@ -3,7 +3,8 @@ cam's place; an answer of "no cam" is taken; a box with no face in it (when ther
 cam is not, and our own finder decides; with no AI at all (or one that can't read pictures), our own finder is used.
 Any AI service that reads pictures will do (studio/ai.py). The AI is stood in for."""
 import os, subprocess, sys, tempfile
-os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-fc-"); os.environ["DATABASE_URL"] = ""
+os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-fc-")
+os.environ.update(DATABASE_URL="", CLIPPULSE_AI_MODELS="gemini-3.5-flash-lite")
 sys.path.insert(0, ".")
 from pathlib import Path   # noqa: E402
 import json   # noqa: E402

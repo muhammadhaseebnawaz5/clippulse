@@ -7,7 +7,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import auth, config, creators, ctx, db, jobs, live, usage
+from . import auth, config, creators, ctx, db, jobs, live, usage, user_settings
 
 
 class Busy(Exception):
@@ -192,7 +192,7 @@ def delete_creator(cid: str, keep_videos: bool = False) -> dict:
 
 # ---------------------------------------------------------------- the whole account
 def delete_account(uid: str) -> dict:
-    """Remove an account and everything it owns: recordings, videos, clips, creators, connected accounts and
+    """Remove an account and everything it owns: recordings, videos, clips, creators and
     history. Sign-in is removed too."""
     u = auth.get_user(uid)
     if not u:
@@ -215,13 +215,7 @@ def delete_account(uid: str) -> dict:
         c.execute(db.users.delete().where(db.users.c.id == uid))
     auth.forget(uid)
     creators._mem.pop(uid, None)
-    try:
-        from . import accounts
-        accounts._settings_mem.pop(uid, None)
-    except Exception:  # noqa: BLE001
-        pass
-    from . import posting
-    posting.forget(uid)                            # scheduled posts must not outlive the account that owns them
+    user_settings._settings_mem.pop(uid, None)
     usage.forget(uid)
     shutil.rmtree(config.user_dir(uid), ignore_errors=True)
     return {"ok": True}

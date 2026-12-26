@@ -1,9 +1,13 @@
 """Hindi and Urdu captions come out in Roman letters (Hinglish): the same words at the same moments, never
 translated. The AI is replaced by a stand-in, so nothing leaves this machine."""
 import os, sys, tempfile
-os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-roman-"); os.environ["DATABASE_URL"] = ""
+os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-roman-")
+os.environ.update(DATABASE_URL="", CLIPPULSE_AI_MODELS="gemini-3.5-flash-lite",
+                  CLIPPULSE_GROQ_MODELS="llama-3.3-70b-versatile",
+                  GEMINI_API_KEY="gemini-test-key-123456", GROQ_API_KEY="groq-test-key-123456")
 sys.path.insert(0, ".")
 from studio import brain, roman
+brain.ai.ready = lambda: True
 fails = []
 def check(n, ok, x=""):
     print(("PASS " if ok else "FAIL ") + n + (f"  {x}" if x and not ok else "")); ok or fails.append(n)
@@ -34,7 +38,7 @@ check("Urdu punctuation and digits become plain ones", roman.to_roman("ہاں، 
 
 # ---- with the AI: its Hinglish is used, a translation is not, Urdu and other languages are handled
 answers = {}
-def fake_ai(prompt, schema=None, purpose=""):
+def fake_ai(prompt, schema=None, purpose="", **kwargs):
     return answers["now"], "m", 10
 brain.ask_ai = fake_ai
 answers["now"] = ["Arre", "choona", "jo", "usko", "laga."]
@@ -60,7 +64,7 @@ check("hook, title and highlighted words are in Roman letters", (c["hook"], c["t
 # ---- the language rule: languages in Latin letters stay as said (Spanish stays Spanish); Hindi and Urdu stay too, in Roman letters; the rest become English
 check("which languages become English (Hindi and Urdu stay, in Roman letters)", [brain.needs_translation(x) for x in ("en", "en-US", "hi", "ur", "es", "pt-BR", "ar", "ja", "")]
       == [False, False, False, False, False, False, True, True, False])
-def by_purpose(prompt, schema=None, purpose=""):
+def by_purpose(prompt, schema=None, purpose="", **kwargs):
     if purpose == "Caption translation":
         n = int(prompt.split("Lines (")[1].split(")")[0])
         return [f"English line {i + 1}" for i in range(n)], "m", 10

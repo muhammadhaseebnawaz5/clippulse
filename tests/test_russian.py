@@ -1,12 +1,10 @@
-"""Russian: heard with its own speech model (GigaAM v3 by Sber), downloaded only when asked for; captions, headings
-and hashtags stay Russian, in Cyrillic, drawn with a font that has those letters; "клипни" and friends ask for a
-clip on a live stream. Nothing is downloaded and no AI is called: both are stood in for."""
-import hashlib, io, os, re, sys, tarfile, tempfile
+"""Russian captions, headings and hashtags stay in Cyrillic, with correct font coverage."""
+import os, re, sys, tempfile
 from pathlib import Path
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-ru-"); os.environ["DATABASE_URL"] = ""
-os.environ.pop("CLIPPULSE_ASR_MODEL_RU_URL", None); os.environ.pop("CLIPPULSE_ASR_MODEL_RU_SHA256", None)
 sys.path.insert(0, ".")
-from studio import brain, creators, fetch_model, hashtags, jobs, live, render, roman, templates, transcribe   # noqa: E402
+from studio import brain, creators, hashtags, jobs, live, render, roman, templates   # noqa: E402
 fails = []
 
 
@@ -19,61 +17,10 @@ def ws(text, step=0.5):
     return [{"w": w, "s": round(i * step, 2), "e": round(i * step + 0.4, 2)} for i, w in enumerate(text.split())]
 
 
-# ---- the speech model
-ru = fetch_model.MODELS.get("ru")
-GIGA = "sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16"
-check("Russian is a spoken language ClipPulse knows", fetch_model.known("ru") and fetch_model.label("ru"), "Russian")
-check("...heard with GigaAM v3, the Russian model with punctuation", ru[1], GIGA)
-check("...downloaded from the speech models' own releases", ru[2],
-      f"https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/{GIGA}.tar.bz2")
-check("...checked against its fingerprint before it is unpacked", ru[5], "f9620a0099019c6afcee26525ef9ed3297fa50dd5691c1902af0c948fc1a470b")
-check("...and its size is shown (about 170 MB)", ru[3], 170)
-check("English keeps its own English model", fetch_model.folder("en") != fetch_model.folder("ru"), True)
-
-
-def archive(name, files):
-    src = Path(tempfile.mkdtemp(prefix="pc-tar-")) / name
-    src.mkdir()
-    for n in files:
-        (src / n).write_bytes(b"model")
-    out = io.BytesIO()
-    with tarfile.open(fileobj=out, mode="w:bz2") as t:
-        t.add(src, arcname=name)
-    return out.getvalue()
-
-
-class Answer(io.BytesIO):
-    def __init__(self, data):
-        super().__init__(data)
-        self.headers = {"Content-Length": str(len(data))}
-
-
-# GigaAM ships only its encoder compact (encoder.int8.onnx), with a plain decoder and joiner
-tar, downloads = archive(GIGA, ("tokens.txt", "encoder.int8.onnx", "decoder.onnx", "joiner.onnx")), []
-real = fetch_model.MODELS["ru"]
-fetch_model.MODELS["ru"] = real[:5] + (hashlib.sha256(tar).hexdigest(),)     # the stand-in is "the real file" here
-fetch_model.urllib.request.urlopen = lambda url, timeout=None, **k: (downloads.append(url), Answer(tar))[1]
-check("nothing is here to begin with", fetch_model.status("ru"), "missing")
-fetch_model.ensure("ru")
-check("downloading Russian makes its model ready", (fetch_model.ready("ru"), len(downloads)), (True, 1))
-check("...English is not touched", fetch_model.ready("en"), False)
-got = {k: Path(v).name for k, v in transcribe._model_files(fetch_model.folder("ru")).items()}
-check("the best file of each part is used, even when only one part is compact", got,
-      {"encoder": "encoder.int8.onnx", "decoder": "decoder.onnx", "joiner": "joiner.onnx"})
-said = transcribe._words(["▁—", "▁Да", "вай", "те", "▁за", "▁1", "▁000", "₽", ",", "▁ну", "—", "▁всё", "."],
-                         [i * 0.2 for i in range(13)], 0, 16000 * 5)
-check("GigaAM's dashes are left out, thousands kept as one number and ₽ spelled out",
-      [w["w"] for w in said], ["Давайте", "за", "1000", "руб.,", "ну", "всё."])
-said = transcribe._words(["▁1", "▁000", "▁000", "▁рублей", "▁в", "▁2024", "▁100", "▁раз"], [i * 0.2 for i in range(8)], 0, 16000 * 5)
-check("...a million too, but a year and the number after it stay two numbers", [w["w"] for w in said],
-      ["1000000", "рублей", "в", "2024", "100", "раз"])
-fetch_model.remove("ru")
-check("it can be removed again to free the space", fetch_model.ready("ru"), False)
-fetch_model.MODELS["ru"] = real
-
 # ---- Russian is a choice for the streamer, the video and the captions
 check("a streamer can be set to speak Russian", creators._clean({"lang": "ru"}).get("lang"), "ru")
-check("...an unknown language still falls back to English", creators._clean({"lang": "xx"}).get("lang"), "en")
+check("a supported Whisper code needs no local model", creators._clean({"lang": "ar"}).get("lang"), "ar")
+check("a malformed language falls back to English", creators._clean({"lang": "not-a-language"}).get("lang"), "en")
 check("a video can be marked as spoken in Russian", jobs.clean_options({"lang": "ru"}).get("lang"), "ru")
 check("Russian is a caption language one can pick", ("ru" in brain.CAP_LANGS, jobs.clean_options({"cap_lang": "ru"}).get("cap_lang")), (True, "ru"))
 check("...and a translation into it is told to stay in Cyrillic", "Cyrillic" in brain.SCRIPT_NOTE["ru"])
@@ -108,20 +55,19 @@ got = brain.fix_caption_words(src, "Стрим", "ru")
 check("...nor a translation into English", " ".join(w["w"] for w in got), "ну ты это видел вообще")
 check("...every word keeps its own moment", [(w["s"], w["e"]) for w in got], [(w["s"], w["e"]) for w in src])
 
-# ---- the AI hears a Russian clip: the local Russian model's times are used, not timed a second time
-asked = []
+# ---- Gemini reviews Russian audio while reusing Whisper transcript timing
 russian = [{"text": t, "start": s, "end": s + 0.4} for t, s in (("Ты", 9.0), ("это", 12.0), ("видел?", 15.0), ("Жесть.", 20.0))]
 local = [{"w": t, "s": s, "e": s + 0.3} for t, s in (("ты", 10.0), ("это", 10.5), ("видел", 11.0), ("жесть", 11.4))]
 brain.ask_ai = lambda prompt, schema=None, purpose="", audio=None, **k: ({"start": 8.0, "end": 30.0, "language": "ru", "spoken": "ru",
                                                                           "phrases": russian}, "m", {})
 brain.can_listen = lambda: True                    # as with Gemini, the one AI that can hear
-g = brain.listen((b"x", "audio/ogg"), None, 40.0, 8.0, 30.0, 15, 60, local, retime=lambda lang: asked.append(lang) or [],
-                 spoken="ru", local_lang="ru")
-check("Russian heard by its own model is not timed a second time", (asked, g["lang"]), ([], "ru"))
-check("...its captions are Russian, on the local model's exact times", ([w["w"] for w in g["words"]], [w["s"] for w in g["words"]]),
+g = brain.listen((b"x", "audio/ogg"), None, 40.0, 8.0, 30.0, 15, 60, local, spoken="ru")
+check("Russian already transcribed by Whisper keeps its language", g["lang"], "ru")
+check("...its captions keep the transcript's exact times", ([w["w"] for w in g["words"]], [w["s"] for w in g["words"]]),
       (["Ты", "это", "видел?", "Жесть."], [10.0, 10.5, 11.0, 11.4]))
-g = brain.listen((b"x", "audio/ogg"), None, 40.0, 8.0, 30.0, 15, 60, local, retime=lambda lang: asked.append(lang) or [], spoken="ru")
-check("...words from an older transcript (the model failed on this sound) are timed by the AI as before", asked, ["ru"])
+g = brain.listen((b"x", "audio/ogg"), None, 40.0, 8.0, 30.0, 15, 60, [], spoken="ru")
+check("an empty Whisper transcript still uses Gemini's Russian phrases", ([w["w"] for w in g["words"]], g["lang"]),
+      (["Ты", "это", "видел?", "Жесть."], "ru"))
 
 # ---- headings of a Russian video are asked for in Russian, and an English one is not used
 ru_lines = "\n".join(f"[{i}] ну ты это видел вообще, это просто жесть какая-то" for i in range(6))

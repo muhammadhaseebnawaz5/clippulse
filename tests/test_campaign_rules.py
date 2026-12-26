@@ -2,7 +2,7 @@
 start from the creator's settings, are kept tidy, and every video and recording made for the campaign follows them."""
 import os, sys, tempfile
 os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-rules-")
-os.environ.update(DATABASE_URL="", CLIPPULSE_VERIFY_EMAIL="0")
+os.environ.update(DATABASE_URL="", CLIPPULSE_VERIFY_EMAIL="0", CLIPPULSE_PUBLIC_URL="https://clips.example.com")
 sys.path.insert(0, ".")
 from fastapi.testclient import TestClient   # noqa: E402
 from studio import auth, brain, creators, ctx, db, jobs, live, server   # noqa: E402

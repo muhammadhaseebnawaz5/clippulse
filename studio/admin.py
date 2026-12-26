@@ -7,7 +7,7 @@ change it, and no email address is special in the code. It is set by hand, on th
     python -m studio.admin grant someone@example.com
     python -m studio.admin revoke someone@example.com
 
-Admins see accounts and AI use. They do not see anyone's videos, clips or connected accounts."""
+Admins see accounts and AI use. They do not see anyone's videos or clips."""
 import shutil
 import sys
 import time
@@ -35,7 +35,7 @@ def _log(c, admin_id: str, action: str, target_id: str = None, detail: str = "")
 
 # ---------------------------------------------------------------- the dashboard
 def overview() -> dict:
-    from . import ai, auth, fetch_model, jobs, live, load, mailer, transcribe
+    from . import ai, auth, jobs, live, load, mailer
     now = time.time()
     midnight = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
     d7, d30 = now - 7 * 86400, now - 30 * 86400
@@ -97,9 +97,7 @@ def overview() -> dict:
                    "videos": len(all_jobs), "clips": sum(clips.values()), "recording": len(live.active()),
                    "working": sum(1 for j in all_jobs if j["status"] in ("queued", "running"))},
         "daily": list(daily.values()), "by_purpose": by_purpose, "log": log, "now": now_box,
-        "server": {"speech_model": transcribe.model_ready(),
-                   "speech_more": {m[0]: fetch_model.ready(k) for k, m in fetch_model.MODELS.items() if k != fetch_model.DEFAULT},
-                   "ai_key": ai.ready(), "ai_provider": ai.label(),
+        "server": {"ai_key": ai.ready(), "ai_provider": ai.label(),
                    "ai_model": (ai.models() or [""])[0], "google": auth.google_ready(), "mail": mailer.ready(),
                    "free_gb": round(shutil.disk_usage(config.DATA_DIR).free / 1e9, 1),
                    "load": load.state(), "running": jobs.running_now(), "waiting": jobs.waiting_total(),
@@ -131,7 +129,7 @@ def user_list(q: str = "", show: str = "all", sort: str = "created_at", page: in
 
 
 def user_detail(uid: str) -> dict:
-    """One account's AI use. Not their videos, clips or connected accounts."""
+    """One account's AI use. Not their videos or clips."""
     g = db.usage.c
     tok = g.tokens_in + g.tokens_out
     with db.engine.connect() as c:

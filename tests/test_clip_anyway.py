@@ -4,8 +4,11 @@ picked from the sound. With CLIPPULSE_TIDY=1 a video with no clips keeps
 its source a few days so this works. The slow parts (video, audio, the AI) are replaced by stand-ins."""
 import json, os, sys, tempfile, time
 os.environ["CLIPPULSE_DATA"] = tempfile.mkdtemp(prefix="pc-anyway-")
-os.environ.update(DATABASE_URL="", CLIPPULSE_VERIFY_EMAIL="0", CLIPPULSE_KEEP_SOURCE="0", CLIPPULSE_TIDY="1",
-                  CLIPPULSE_AI_PROVIDER="ollama", CLIPPULSE_AI_MODELS="test-model", CLIPPULSE_AI_BASE_URL="http://127.0.0.1:9/v1")
+os.environ.update(DATABASE_URL="", CLIPPULSE_PUBLIC_URL="https://clips.example.com", CLIPPULSE_ACCOUNTS="1",
+                  CLIPPULSE_VERIFY_EMAIL="0",
+                  CLIPPULSE_KEEP_SOURCE="0", CLIPPULSE_TIDY="1",
+                  CLIPPULSE_AI_MODELS="gemini-3.5-flash-lite", CLIPPULSE_GROQ_MODELS="llama-3.3-70b-versatile",
+                  GEMINI_API_KEY="gemini-test-key-123456", GROQ_API_KEY="groq-test-key-123456")
 sys.path.insert(0, ".")
 from pathlib import Path   # noqa: E402
 import numpy as np   # noqa: E402

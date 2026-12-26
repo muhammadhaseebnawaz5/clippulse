@@ -21,13 +21,10 @@ DEFAULTS = {"name": "", "channel": "", "style": "bounce", "layout": "blur", "cap
             "decide_mode": "both", "must_clip_min": 0, "min_gap_min": 2,
             "game": "", "hook_text": "", "description_text": "",
             "trigger_words": "clip that, clip it",
-            "autopost": False, "accounts": [], "post_min_score": 75, "post_gap_min": 45, "daily_cap": 6,
-            "privacy": "public", "post_footer": "",
-            "post_credit": False,     # name the streamer in every post: on for a new streamer (create), off for one made before this
             "rate_per_1k": 0.0, "channels": {},
             # buffered quality review: off by default. When on, a live recording is judged in batches, with pictures
             "live_review": False, "live_review_min": 10, "live_review_focus": "",
-            "lang": "en",    # the language this creator speaks: picks the speech model, for live recordings too
+            "lang": "en",    # the language this creator speaks: picks Groq Whisper's transcription language
             # `campaigns` is every campaign this creator is clipped for (add_campaign and friends below). Each has
             # its own logo, small text, hashtags and colour. `campaign_use` is the one new videos and recordings
             # belong to ("" for none); its name, link and pay are also kept in campaign_name, campaign_url, rate_per_1k.
@@ -123,7 +120,8 @@ def _fix(c: dict) -> dict:
             camps[0] = _campaign({**camps[0], **{k: v for k, v in had.items() if v}}, c)
         if camps and not c.get("campaign_use") and camps[0].get("ready", True):
             c["campaign_use"] = camps[0]["key"]
-    for k in ("logo", "logo_pos", "logo_size", "overlay_text", "campaign_tags"):
+    for k in ("logo", "logo_pos", "logo_size", "overlay_text", "campaign_tags", "autopost", "accounts",
+              "post_min_score", "post_gap_min", "daily_cap", "privacy", "post_footer", "post_credit"):
         c.pop(k, None)
     if ctx.uid_or_none() is None:          # read outside anyone's session: the campaign list can't be reached
         return c
@@ -224,23 +222,7 @@ def _campaign(e: dict, base: dict = None):
             "overlay_text": re.sub(r"[\x00-\x1f{}\\\\]+", " ", str(e.get("overlay_text") or "")).strip()[:60],
             # what its clips should be like: length, how many, how good, captions, layout, and what to look for
             "rules": _rules(e.get("rules"), base or DEFAULTS),
-            "autopost": _autopost(e.get("autopost")),
             "ready": bool(e.get("ready", True))}
-
-
-def _autopost(a) -> dict:
-    """A campaign's own auto-post: which accounts its clips go to, the lowest score that goes, how far apart posts
-    go out (0: each as soon as it's made) and at most how many a day on each account."""
-    a = a if isinstance(a, dict) else {}
-
-    def num(k, lo, hi, d):
-        try:
-            return max(lo, min(hi, int(float(a.get(k, d)))))
-        except (TypeError, ValueError):
-            return d
-    accs = [str(x)[:40] for x in a.get("accounts", [])][:20] if isinstance(a.get("accounts"), list) else []
-    return {"on": bool(a.get("on")) and bool(accs), "accounts": accs, "min_score": num("min_score", 0, 100, 70),
-            "gap_min": num("gap_min", 0, 10080, 300), "cap": num("cap", 1, 50, 6)}
 
 
 # ---------------------------------------------------------------- the account's campaigns ("My campaigns")
@@ -335,8 +317,6 @@ def lib_edit(key: str, data: dict):
     if not old:
         raise KeyError(key)
     new = {k: data[k] for k in ("name", "url", "rate", "brief", "hashtags", "overlay_text", "logo_pos", "logo_size", "color", "ready") if data.get(k) is not None}
-    if isinstance(data.get("autopost"), dict):
-        new["autopost"] = {**old.get("autopost", {}), **data["autopost"]}
     if isinstance(data.get("rules"), dict):
         new["rules"] = _rules({**old["rules"], **{k: v for k, v in data["rules"].items() if k in RULE_KEYS}}, old["rules"])
     added = []
@@ -434,7 +414,7 @@ def drop_campaign(cid, key: str):
 
 
 NUMERIC = {"live_review_min": (10, 15), "min_len": (5, 10800), "max_len": (10, 10800), "max_clips": (1, 50), "min_score": (0, 100), "buffer_min": (5, 120), "live_per_hour": (1, 60), "ai_every_min": (1, 30), "auto_jump_pct": (20, 300), "must_clip_min": (0, 240), "min_gap_min": (0, 60),
-           "post_min_score": (0, 100), "post_gap_min": (5, 1440), "daily_cap": (1, 50)}
+           }
 
 
 def root(cid) -> Path:
@@ -458,14 +438,12 @@ def _clean(data: dict) -> dict:
         if k in NUMERIC:
             lo, hi = NUMERIC[k]
             v = max(lo, min(hi, int(float(v))))
-        elif k in ("auto_watch", "autopost", "ai_only_on_spike", "live_review", "post_credit"):
+        elif k in ("auto_watch", "ai_only_on_spike", "live_review"):
             v = bool(v)
         elif k == "channels":
             v = {p: channel_link(str(u).strip()[:300]) for p, u in (v.items() if isinstance(v, dict) else []) if p in PLATFORMS and str(u).strip()}
         elif k == "channel":
             v = channel_link(str(v).strip()[:300])
-        elif k == "accounts":
-            v = [str(x) for x in v][:20] if isinstance(v, list) else []
         elif k == "hook_text":
             v = clean_hook(v)
         elif k == "description_text":
@@ -474,11 +452,9 @@ def _clean(data: dict) -> dict:
             v = max(0.0, min(1000.0, float(v or 0)))
         elif k == "decide_mode":
             v = v if v in ("both", "either") else "both"
-        elif k == "privacy":
-            v = v if v in ("public", "unlisted", "private") else "public"
         elif k == "lang":
-            from . import fetch_model
-            v = v if fetch_model.known(v) else "en"
+            v = str(v).lower().split("-")[0]
+            v = v if re.fullmatch(r"[a-z]{2}", v) else "en"
         elif k in ("campaigns", "campaign_name", "campaign_url"):
             continue                    # only add_campaign and friends change the campaigns
         elif k == "campaign_use":
@@ -554,7 +530,7 @@ def _write(c):
 
 
 def create(data: dict) -> dict:
-    c = _fix({**DEFAULTS, "must_clip_v": 1, "post_credit": True, **_clean(data)})     # new: whatever was picked, Off included, stands
+    c = _fix({**DEFAULTS, "must_clip_v": 1, **_clean(data)})     # new: whatever was picked, Off included, stands
     if not c["name"]:
         raise ValueError("Give the creator a name.")
     slug = re.sub(r"[^a-z0-9]+", "-", c["name"].lower()).strip("-")[:40] or "creator"

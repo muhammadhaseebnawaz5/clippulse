@@ -11,8 +11,9 @@ import time
 import traceback
 import uuid
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from . import ai, brain, config, creators, ctx, facecam, fetch_model, games, hashtags, load, media, quality, render, roman, safe, templates, transcribe, usage
+from . import ai, brain, config, creators, ctx, facecam, games, hashtags, load, media, quality, render, roman, safe, templates, transcribe, usage
 
 class _FairQueue:
     """Whose video is next. Each person has their own line and the lines take turns, so someone who adds ten
@@ -120,6 +121,28 @@ AUTO_LEN = (10, 90)      # Length on Auto: each clip as long as its moment, insi
 LIMITS = {"max_clips": (1, 50), "min_len": (5, 10800), "max_len": (10, 10800), "quality": (360, 2160), "min_score": (0, 100)}
 
 
+class DuplicateJobError(ValueError):
+    """The same source with the same settings is already active for this user."""
+
+
+def _source_key(source: dict) -> str:
+    parts = urlsplit(str(source.get("url") or "").strip())
+    host = parts.netloc.lower().removeprefix("www.")
+    path = parts.path.rstrip("/")
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    if host in ("youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"):
+        video_id = query.get("v") or (path.rsplit("/", 1)[-1] if host == "youtu.be" else "")
+        if not video_id:
+            video_id = next((path.split("/")[i + 1] for i, segment in enumerate(path.split("/")[:-1])
+                             if segment in ("shorts", "live", "embed") and i + 1 < len(path.split("/"))), "")
+        if video_id:
+            return f"youtube:{video_id}"
+    tracking = {"si", "feature", "t", "start", "utm_source", "utm_medium", "utm_campaign"}
+    clean_query = urlencode(sorted((k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                                   if k.lower() not in tracking and not k.lower().startswith("utm_")))
+    return urlunsplit((parts.scheme.lower(), host, path, clean_query, ""))
+
+
 def _scored(o: dict, found: list, model) -> list:
     """The moments that reach the score asked for. Without the AI (picked by loudness) and on "Clip anyway" there is
     no score to hold them to."""
@@ -161,7 +184,8 @@ def clean_options(options) -> dict:
         elif k == "layout":
             v = v if v in render.LAYOUTS else DEFAULTS["layout"]
         elif k == "lang":
-            v = v if fetch_model.known(v) else DEFAULTS["lang"]
+            v = str(v).lower().split("-")[0]
+            v = v if re.fullmatch(r"[a-z]{2}", v) else DEFAULTS["lang"]
         elif k == "template":
             v = str(v)[:12]                      # checked when the video is created (templates.pick)
         elif k == "ask":                         # Tell AI: what to look for in this video, in their own words
@@ -194,7 +218,7 @@ def public(job) -> dict:
     """What the browser may see: no server paths, no owner id."""
     out = {k: v for k, v in job.items() if k not in HIDDEN}
     out["source"] = {k: v for k, v in job["source"].items() if k != "path"}
-    out["clips"] = [{k: v for k, v in c.items() if k not in ("src", "fixed_words", "fixed_for", "heard", "trans_words", "trans_for", "layers")}
+    out["clips"] = [{k: v for k, v in c.items() if k not in ("src", "fixed_words", "fixed_for", "heard", "trans_words", "trans_for", "layers", "posts")}
                     for c in job["clips"] if c.get("status") != "dropped"]
     for o in out["clips"]:                  # the Studio's layer: only whether it's there (its words come with /studio/layers)
         c = next((x for x in job["clips"] if x["id"] == o["id"]), {})
@@ -204,9 +228,6 @@ def public(job) -> dict:
         out["kept"] = kept(job)
     ai = job.get("ai") or {}
     out["ai"] = {"tokens": ai.get("tokens", 0), "note": ai.get("note", ""), "used": bool(ai.get("model"))}   # never the model, never raw errors
-    from . import posting      # here, not at the top: posting imports this module
-    c = creators.get(job.get("creator")) if ctx.uid_or_none() else None      # streamers belong to a person
-    out["credit"] = posting.credit_line(c, job.get("uploader", "")) if c else ""   # shown under the post text, added when posted
     if job.get("status") == "queued":
         n = _q.ahead().get(job["id"])
         if n:
@@ -404,7 +425,6 @@ def create(source: dict, options: dict, enqueue=True, creator=None, kind="video"
             base.update({k: asked["rules"][k] for k in ("max_clips", "min_len", "max_len", "style", "layout") if k in asked["rules"]})
             if asked["rules"].get("focus"):
                 base["focus"] = asked["rules"]["focus"]
-    d.mkdir(parents=True)
     if c:                                           # the streamer's caption language, unless the video picks its own
         base.update(cap_lang=c.get("cap_lang") or "")
     picked = clean_options(options)
@@ -431,6 +451,17 @@ def create(source: dict, options: dict, enqueue=True, creator=None, kind="video"
            # the campaign this video or recording is clipped for: the creator's campaign in use, unless one is named
            "campaign": camp}
     with _lock:
+        source_key = _source_key(source) if kind == "video" and source.get("type") == "url" else ""
+        if source_key and any(
+            j.get("kind") == "video"
+            and j.get("status") in ("queued", "running")
+            and j.get("creator") == creator
+            and j.get("options") == opts
+            and _source_key(j.get("source") or {}) == source_key
+            for j in _by_user.get(ctx.uid(), {}).values()
+        ):
+            raise DuplicateJobError("This video is already queued or being processed with these settings.")
+        d.mkdir(parents=True)
         _jobs[jid] = job
         _by_user.setdefault(job["user"], {})[jid] = job
     save(job)
@@ -631,14 +662,12 @@ def clean_hashtags(v) -> list:
 
 
 def save_post_text(job, clip, changes: dict):
-    """Change a clip's title, description and hashtags without making the clip again. Posting reads them
-    from the clip when it uploads, so the next post (or one still waiting in the queue) uses the new text."""
+    """Change a clip's title, description and hashtags without making the clip again."""
     text = {k: str(changes[k] or "")[:{"title": 100, "description": 2000}[k]] for k in ("title", "description") if k in changes}
     if "hashtags" in changes:
         text["hashtags"] = clean_hashtags(changes["hashtags"])
     if clip.get("hashtags_in_description") and not clip.get("fixed_description") and text:
-        # This clip's description ends with its hashtags, and posting does not add them again. So the
-        # description is put back together from the Hashtags box: the words, then one line of tags.
+        # Keep the description and its hashtag line in sync when either field changes.
         desc = hashtags._TAG_IN_TEXT.sub("", text.get("description", clip.get("description") or "")).strip()
         line = " ".join("#" + t for t in text.get("hashtags", clip.get("hashtags") or []))
         text["description"] = ((desc + "\n\n" + line).strip() if desc else line)[:2000]
@@ -714,8 +743,7 @@ def _listen(job, clip, src: Path, off: float, words: list):
     o = job.get("options") or {}
     caps, head = shows(job, clip)
     caps = caps and clip.get("captions", True)      # captions turned off for this clip: no words asked for
-    # The words' timing comes from the local model run on this very sound, so it matches the video exactly: the
-    # recording's transcript can sit seconds away from the video when its clocks have slipped.
+    # Transcribe this exact stretch so timing stays aligned even if the live video and audio clocks drift.
     heard_in = _speech(job)
     try:
         local = transcribe.transcribe(pcm, lang=heard_in)
@@ -723,8 +751,7 @@ def _listen(job, clip, src: Path, off: float, words: list):
         local, heard_in = [dict(w, s=w["s"] - a, e=w["e"] - a) for w in words if a <= w["s"] <= b], ""
     got = brain.listen(sound, pcm, b - a, clip["start"] - a, clip["end"] - a, int(o.get("min_len", 15)), int(o.get("max_len", 60)),
                        local, near=bool(clip.get("asked")), title=job.get("title") or "", why=clip.get("reason") or "",
-                       hook=clip.get("hook") or "", retime=(lambda lang: brain.word_times(sound, lang)) if caps else None,
-                       spoken=job.get("lang") or "", heading=head, local_lang=heard_in)
+                       hook=clip.get("hook") or "", spoken=job.get("lang") or "", heading=head)
     if caps:
         try:                             # the last pass: misheard words fixed from what is being talked about
             talk = " ".join(w["w"] for w in words if clip["start"] - 150 <= w["s"] < clip["start"])
@@ -740,22 +767,17 @@ def _listen(job, clip, src: Path, off: float, words: list):
 
 
 def can_listen() -> bool:
-    """May a decided clip be heard by the AI (studio/brain.listen)? That sends the clip's sound, which only Gemini
-    takes, so with any other provider the clip is made with the local speech-to-text words, as they are."""
-    try:
-        return config.LISTEN and ai.ready() and ai.provider() == "gemini"
-    except Exception:  # noqa: BLE001
-        return False
+    """Whether Gemini may review a decided clip's audio in addition to its transcript."""
+    return ai.can_hear()
 
 
 def _speech(job) -> str:
-    """The language spoken in a video, for the local speech-to-text model: what YouTube says was spoken when its model
-    is here, else the language chosen for the video (English unless another was chosen)."""
+    """Use YouTube's detected language when available, otherwise the language selected for Groq Whisper."""
     said = str(job.get("lang") or "").lower().split("-")[0]
-    if fetch_model.known(said) and (said == fetch_model.DEFAULT or fetch_model.ready(said)):
+    if re.fullmatch(r"[a-z]{2}", said):
         return said
-    lang = str((job.get("options") or {}).get("lang") or "").lower()
-    return lang if fetch_model.known(lang) else fetch_model.DEFAULT
+    lang = str((job.get("options") or {}).get("lang") or "en").lower().split("-")[0]
+    return lang if re.fullmatch(r"[a-z]{2}", lang) else "en"
 
 
 def _cam_box(job, who, src):
@@ -1726,15 +1748,7 @@ def _run_job(job):
         _set(job, status="running", stage="Getting the video again", progress=0.05, error=None, clips=[], done_blocks=0)
     else:
         _set(job, status="running", stage="Getting the audio", progress=0.03, error=None, clips=[], ai={}, done_blocks=0)
-    speech = o.get("lang") if fetch_model.known(o.get("lang")) else fetch_model.DEFAULT   # the language spoken
-    if not forcing:
-        if speech == fetch_model.DEFAULT and not transcribe.model_ready() and not transcribe.REMOTE:
-            _set(job, stage="Getting the speech model (one time, about 480 MB)")
-            fetch_model.ensure()
-            _set(job, stage="Getting the audio")
-        could_borrow = src["type"] == "url" and config.YT_TRANSCRIPT and media.is_youtube(src["url"])
-        if speech != fetch_model.DEFAULT and not transcribe.REMOTE and not could_borrow and fetch_model.status(speech) == "missing":
-            fetch_model.ensure(speech, start=False)      # says what to do, before any time is spent on the download
+    speech = _speech(job)
     fetch = ThreadPoolExecutor(1)
     video = None
     if src["type"] == "url":
@@ -1852,14 +1866,7 @@ def _run_job(job):
     # made. ("Clip anyway" keeps what the first run found.)
     if not forcing:
         job["lang"] = yt[1] if yt else speech
-    # A clip found with YouTube's transcript gets its on-screen words from our own model, when there is one here
-    # for the language YouTube says was spoken (English always; others once they are downloaded).
-    yt_code = (yt[1].lower().split("-")[0] if yt else "")
-    yt_model = yt_code if fetch_model.known(yt_code) and (yt_code == fetch_model.DEFAULT or fetch_model.ready(yt_code)) else ""
-    if not yt and not forcing and speech != fetch_model.DEFAULT and not transcribe.REMOTE and not fetch_model.ready(speech):
-        if fetch_model.state[speech]["doing"]:
-            _set(job, stage=f"Waiting for the {fetch_model.label(speech)} speech model to finish downloading")
-        fetch_model.ensure(speech, start=False)      # waits for a download already running, else says what to do
+    yt_model = yt[1] if yt else ""
     if forcing:
         try:
             words = json.loads((d / "words.json").read_text(encoding="utf-8"))

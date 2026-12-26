@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 
 # the folders the icon was made with must be set before the settings are read
-for _flag, _name in (("--data", "CLIPPULSE_DATA"), ("--models", "CLIPPULSE_MODELS")):
+for _flag, _name in (("--data", "CLIPPULSE_DATA"),):
     if __name__ == "__main__" and _flag in sys.argv[1:-1]:
         os.environ[_name] = sys.argv[sys.argv.index(_flag) + 1]
 

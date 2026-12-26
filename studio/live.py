@@ -342,7 +342,7 @@ class Session:
         self.trouble_since = self.trouble_since or time.time()
         if self.user_stopped:
             return
-        why = ("the speech model is missing on this server" if isinstance(e, FileNotFoundError) and "speech model" in str(e)
+        why = ("Groq needs setting up in AI settings" if "Set up Groq in AI settings" in str(e)
                else "the sound of the stream could not be read")
         if self.ended or time.time() - self.trouble_since > self.TROUBLE_STOP:
             self.stop(f"Stopped: {why}")
@@ -1177,7 +1177,7 @@ class Session:
     def _align(self, src, guess, dur):
         """Where `src` really starts on the transcript clock. The video pieces and the audio feed keep separate
         clocks that drift apart, so transcribe the clip's own audio and line its words up with the live words.
-        Local speech model only: no AI calls."""
+        Groq transcription keeps this alignment on the same speech path as the live recording."""
         key = lambda w: _plain(w).replace("'", "")
         try:
             wav = src.with_suffix(".wav")
@@ -1518,10 +1518,10 @@ def start_session(creator: dict, url=None) -> dict:
         raise ValueError("Add this creator's channel link first.")
     if active_for(creator["id"]):
         raise ValueError("This creator is already being recorded.")
-    from . import fetch_model, tools
-    lang = creator.get("lang") if fetch_model.known(creator.get("lang")) else fetch_model.DEFAULT
-    if lang == fetch_model.DEFAULT and not transcribe.model_ready() and not transcribe.REMOTE:
-        raise ValueError("Recording isn't possible on this server yet: its speech model is missing.")
+    from . import tools
+    lang = str(creator.get("lang") or "en").lower().split("-")[0]
+    if not re.fullmatch(r"[a-z]{2}", lang):
+        lang = "en"
     if not media.site_allowed(url):
         raise ValueError("Channel links must be from YouTube, Twitch or Kick.")
     if media.is_youtube(url) and media.youtube_paused():
@@ -1534,9 +1534,6 @@ def start_session(creator: dict, url=None) -> dict:
         raise ValueError("ClipPulse is recording as many streams as it can right now. Try again in a little while.")
     if tools.missing():
         raise ValueError(tools.HELP)
-    if lang != fetch_model.DEFAULT and not transcribe.REMOTE and not fetch_model.ready(lang):
-        raise ValueError(f"This creator speaks {fetch_model.label(lang)}, and its speech model isn't on this computer "
-                         "yet. Add it in Settings → Speech models (an admin can do this), then start recording again.")
     job = jobs.create({"type": "live", "url": url, "name": f"{creator['name']} live"}, {}, enqueue=False,
                       creator=creator["id"], kind="live")
     job.update(status="live", stage="Connecting to the stream", lang=lang)

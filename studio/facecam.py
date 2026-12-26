@@ -657,14 +657,13 @@ def _snap_lines(box, grays):
 
 
 def _ask_cam(jpeg: bytes):
-    """The AI's answer about one frame: (looked, (left, top, right, bottom) in FW x FH pixels, or None).
-    Any AI provider that reads pictures will do (studio/ai.py); one that can't leaves `looked` False."""
+    """Gemini's answer about one frame: (looked, (left, top, right, bottom) in FW x FH pixels, or None)."""
     import json
     import re
     from . import ai, usage
     text, sent, wrote = ai.see(AI_CAM.format(w=FW, h=FH), jpeg)
     if sent or wrote:
-        usage.record(sent, wrote, "Finding the streamer's cam")
+        usage.record(sent, wrote, "Finding the streamer's cam", "Gemini", ai.models()[0], "vision_analysis")
     m = re.search(r"\{.*\}", text or "", re.S)
     try:
         out = json.loads(m.group(0)) if m else None

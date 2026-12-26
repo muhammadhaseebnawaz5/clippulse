@@ -1,10 +1,10 @@
 # ClipPulse
 
-Turn long videos and live streams into captioned vertical clips, ready to post. Free and open source: run it on
+Turn long videos and live streams into captioned vertical clips. Free and open source: run it on
 your own computer or server, with your own AI key.
 
 Paste a YouTube, Twitch or Kick link (or upload a file) and ClipPulse finds the moments worth clipping, cuts them to
-9:16, adds word-by-word captions and a hook, and can post them to your connected accounts. It can also record a
+9:16 and adds word-by-word captions and a hook. It can also record a
 creator's live stream and clip the highlights while the stream is still running.
 
 ## What it does
@@ -19,12 +19,11 @@ creator's live stream and clip the highlights while the stream is still running.
   and the transcript. Clip any part from the live timeline, or pause the AI while the stream keeps recording.
 - **Several languages.** Hears English, Arabic and Russian. Captions can be translated into other languages, with fonts
   for Urdu, Hindi, Cyrillic and Vietnamese.
-- **Workspaces per creator.** Channels, clip settings, posting rules and an activity log for each creator you clip.
-- **Posting.** Connect your own developer apps to post to YouTube, Instagram, TikTok, X, LinkedIn and Threads, and queue or auto-post finished clips, with spacing and daily caps (see [Posting your clips](#posting-your-clips)).
+- **Workspaces per creator.** Channels, clip settings and an activity log for each creator you clip.
+- **Internal queues.** Video-processing jobs run in the background with a fair queue; finished clips can be edited, downloaded or opened in the Studio.
 - **No sign-in on your own computer.** It opens straight into the dashboard. On a shared server, switch accounts on
   (`CLIPPULSE_ACCOUNTS=1`) for email or Google sign-in and an admin dashboard.
-- **Your own AI.** Gemini, OpenAI, Grok, Groq, OpenRouter, Claude, a local model through Ollama, or anything that
-  speaks the OpenAI chat format. A working AI key is needed: without one, no clips are made.
+- **Two AI services.** Gemini handles clip analysis; Groq handles Whisper transcription and lightweight text work. Both keys are needed to make clips.
 
 ### Buffered quality review (optional)
 
@@ -41,8 +40,8 @@ You need Python 3.10 or newer and `ffmpeg`. On Windows: `winget install Gyan.FFm
 On Linux: `sudo apt install ffmpeg`. ClipPulse finds it by itself and tells you in the dashboard if it is missing.
 
 Put ClipPulse in a short folder that stays put: `C:\clippulse` on Windows, `~/clippulse` on a Mac or Linux. Not inside a
-temporary folder or an AI assistant's workspace: those get cleaned up, and on Windows a folder that deep stops the
-speech model from loading (Windows can't open files whose full path is over 260 characters). If an AI assistant
+temporary folder or an AI assistant's workspace: those get cleaned up, and on Windows a folder that deep can prevent
+some media libraries from loading. If an AI assistant
 installs it for you, it should ask you where to put it first ([AGENTS.md](AGENTS.md) tells it to).
 
 On Windows:
@@ -75,68 +74,43 @@ Start the server:
 python -m studio.server
 ```
 
-The first start downloads the speech model by itself (about 480 MB, once).
-
 Open http://127.0.0.1:8765. There is no sign-in: it opens straight into the dashboard. Open the **AI** page (the AI card at the bottom of the sidebar), choose
-your AI service, paste your key and press **Save and test** (see [Choose your AI](#choose-your-ai)).
+paste your Gemini and Groq keys and press **Save AI settings** (see [Choose your AI](#choose-your-ai)).
 
 No computer to install it on? On GitHub, choose **Code → Codespaces → Create codespace**: it sets itself up and offers to
 open ClipPulse in your browser. Keep port 8765 **Private** there: ClipPulse has no sign-in of its own unless you turn it on.
 
 ## Choose your AI
 
-ClipPulse needs a chat model that can return JSON. The easy way is in the dashboard: the **AI** page. Pick the
-service, paste your key, press **Find models** to choose from the service's own list, then **Save and test**. The
-key is kept in the data folder on your machine and is never shown again.
+Gemini handles moment detection, selection, scoring and final analysis. Groq Whisper transcribes audio; Groq chat
+models handle transcript cleanup and other lightweight text tasks. The **AI** page lets an admin configure both
+keys and model IDs, test each connection, and review usage by provider, model and task. Keys stay on the server and
+are never returned to the browser.
 
-If you prefer a file (or run a server), settings can go in `.env`. For Gemini, `GEMINI_API_KEY` takes precedence over
-the dashboard key and stays available across dyno restarts. If it is unset, the existing dashboard/`CLIPPULSE_AI_KEY`
-behavior applies:
+Gemini tries these models in order by default; model IDs remain configurable:
 
 ```ini
-CLIPPULSE_AI_PROVIDER=gemini
 CLIPPULSE_AI_MODELS=gemini-3.5-flash-lite,gemini-3.1-flash-lite
 GEMINI_API_KEY=your-key-here
+CLIPPULSE_GROQ_MODELS=llama-3.3-70b-versatile,llama-3.1-8b-instant
+CLIPPULSE_GROQ_TRANSCRIPTION_MODELS=whisper-large-v3-turbo,whisper-large-v3
+GROQ_API_KEY=your-key-here
 ```
 
-**Which Gemini model.** Older models may be refused for new keys: on the **AI** page, press **Find models** to see what
-yours can use.
-
-| `CLIPPULSE_AI_PROVIDER` | Service | Where to get a key |
-|---|---|---|
-| `gemini` | Google Gemini | https://aistudio.google.com/apikey |
-| `openai` | OpenAI | https://platform.openai.com/api-keys |
-| `xai` | Grok (xAI) | https://console.x.ai |
-| `groq` | Groq | https://console.groq.com/keys |
-| `openrouter` | OpenRouter (many models, one key) | https://openrouter.ai/keys |
-| `anthropic` | Claude | https://console.anthropic.com |
-| `deepseek` | DeepSeek | https://platform.deepseek.com/api_keys |
-| `mistral` | Mistral | https://console.mistral.ai/api-keys |
-| `together`, `fireworks`, `cerebras`, `nvidia` | Hosted open models | each service's own site |
-| `moonshot`, `qwen` | Kimi, Qwen | each service's own site |
-| `lmstudio` | A model on your own machine, no key | https://lmstudio.ai |
-| `ollama` | A model on your own machine, no key | https://ollama.com |
-| `custom` | Any OpenAI-compatible address: also set `CLIPPULSE_AI_BASE_URL` | |
-
-- `CLIPPULSE_AI_MODELS` is the model id exactly as the service names it. Model names change often, so check the
-  service's current list. Several ids separated by commas are tried in order, which gives you a fallback.
-- A fast, inexpensive model is the right choice. A one-hour video is read in about four requests.
-- You pay the AI service directly for what you use. The **AI** page in the app shows how many requests and
-  tokens each video took.
-- Speech to text does not use the AI service. It runs on your own machine, so audio never leaves it.
+Use `GEMINI_API_KEY_FILE` or `GROQ_API_KEY_FILE` to point to a file containing a key instead. The dashboard shows
+only whether each key is set; it never sends the key or a partial key back to the page. Identical AI requests and
+transcripts are cached, and transient rate limits use provider retry guidance.
 
 ### Videos in Arabic
 
-ClipPulse hears English by default. To clip videos in Arabic, add the Arabic speech model once in
-**Settings → Speech models** (about 107 MB), or choose **Arabic** under Options when adding a video and ClipPulse
-offers to download it. Set a creator's language on their Setup page so their live recordings use it too.
+ClipPulse transcribes audio with Groq Whisper. Choose English, Arabic or Russian under Options when adding a video,
+or set a creator's language on their Setup page so their live recordings use it too.
 It understands Modern Standard Arabic and everyday dialects, and the AI turns English words said in between
 back into English. Captions on the clips are in English.
 
 ### Videos and streams in Russian
 
-Choose **Russian** in the same places (Options, a creator's Setup, or **Settings → Speech models**). Russian is
-heard with GigaAM v3 by Sber (about 170 MB), which also puts in punctuation and capital letters. Captions, headings,
+Choose **Russian** in the same places (Options or a creator's Setup). Captions, headings,
 titles and hashtags stay in Russian, in Cyrillic letters. A caption font without Cyrillic letters is swapped for the
 closest one that has them (Montserrat, Oswald or Russo One), for Russian text only. On a live stream, saying
 "клипни", "клипайте", "заклипайте" and the like works like "clip it". "Клип" on its own does not, since it can mean
@@ -149,33 +123,14 @@ Everything is set through environment variables, normally in a `.env` file next 
 
 | Setting | What it is for |
 |---|---|
-| `CLIPPULSE_AI_PROVIDER`, `CLIPPULSE_AI_MODELS`, `CLIPPULSE_AI_KEY` | The AI that picks clips and writes titles (or set it in the dashboard) |
+| `GEMINI_API_KEY`, `GROQ_API_KEY` | Gemini analysis and Groq transcription/lightweight processing keys |
+| `CLIPPULSE_AI_MODELS`, `CLIPPULSE_GROQ_MODELS`, `CLIPPULSE_GROQ_TRANSCRIPTION_MODELS` | Comma-separated model preferences |
 | `CLIPPULSE_ACCOUNTS` | `1` makes everyone sign in. Use it on any server other people can reach |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: Sign in with Google, and connecting YouTube |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: Sign in with Google |
 | `CLIPPULSE_SMTP_*`, `CLIPPULSE_MAIL_FROM` | Optional: confirmation and password emails |
 | `CLIPPULSE_DATA` | Where videos, clips and the database are kept (default `./data`) |
 
 `.env`, the `secrets/` folder and all user data are ignored by git. Keep keys there, never in the code.
-
-## Posting your clips
-
-ClipPulse can post finished clips for you, by hand, on a schedule, or by itself as they are made. Register your own app with each network once, and people connect
-their accounts with one click. In **Settings → Connected apps**, press **Set up** on
-each and follow the steps shown, or put the keys in `.env` (see [`.env.example`](.env.example) and
-[DEPLOY.md](DEPLOY.md#connecting-youtube-instagram-and-tiktok)):
-
-| Network | Where to make the app | Keys in `.env` |
-|---|---|---|
-| YouTube | Google Cloud console | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
-| Instagram | Meta for Developers | `CLIPPULSE_IG_APP_ID`, `CLIPPULSE_IG_APP_SECRET` |
-| TikTok | TikTok for Developers | `CLIPPULSE_TIKTOK_CLIENT_KEY`, `CLIPPULSE_TIKTOK_CLIENT_SECRET` |
-| X | X Developer Console (posting needs a paid X developer plan) | `CLIPPULSE_X_CLIENT_ID`, `CLIPPULSE_X_CLIENT_SECRET` |
-| LinkedIn | LinkedIn Developers | `CLIPPULSE_LINKEDIN_CLIENT_ID`, `CLIPPULSE_LINKEDIN_CLIENT_SECRET` |
-| Threads | Meta for Developers, Threads use case | `CLIPPULSE_THREADS_APP_ID`, `CLIPPULSE_THREADS_APP_SECRET` |
-
-Until each network reviews your app, uploads may stay private and only test accounts can connect. Instagram and
-Threads fetch each clip from your server, so they need ClipPulse on a public https address. LinkedIn sign-ins last
-60 days; ClipPulse shows the date, then you press Connect again.
 
 ## Gaming streams: the facecam
 
@@ -211,15 +166,12 @@ python -m studio.admin grant you@example.com
 | Part | What it is |
 |---|---|
 | `studio/` | The server: FastAPI, the clip pipeline, live recording, accounts |
-| `studio/ai.py` | The only file that talks to an AI service. Add a provider here |
+| `studio/ai.py` | The AI client: Gemini analysis and Groq lightweight processing/transcription |
 | `web/` | The pages: landing, sign-in, the app, the admin dashboard (plain HTML, CSS and JavaScript, no build step) |
 | `tests/` | Tests that run against a throwaway copy of the app |
 | `deploy/`, `Dockerfile`, `docker-compose.yml` | One-server deployment with PostgreSQL and automatic HTTPS |
 
-Video work is done with `ffmpeg` and `yt-dlp`. Speech is transcribed with `sherpa-onnx` and NVIDIA's Parakeet
-model (English) and FastConformer Arabic model, both released by NVIDIA under the Creative Commons Attribution 4.0
-licence (CC-BY-4.0), and Sber's GigaAM v3 (Russian, MIT licence) as exported by the sherpa-onnx project. The Arabic
-model was converted for sherpa-onnx with `tools/export_arabic_model.py`. Montserrat, Oswald and Russo One are under
+Video work is done with `ffmpeg` and `yt-dlp`; speech is transcribed by Groq Whisper. Montserrat, Oswald and Russo One are under
 the SIL Open Font License (`studio/fonts/OFL-*.txt`).
 Data is kept per user: accounts in the database (SQLite on your own computer, PostgreSQL on a server), videos and
 clips in each user's own folder. [AGENTS.md](AGENTS.md) is a short map of the code for contributors and AI coding
@@ -227,7 +179,7 @@ assistants.
 
 ## Where your videos and clips are kept
 
-Everything ClipPulse keeps is in one folder: videos, clips, recordings, creators, settings and the speech model. By
+Everything ClipPulse keeps is in one folder: videos, clips, recordings, creators and settings. By
 default it is the `data` folder inside ClipPulse. **Settings, Storage** shows the folder and how much room its drive
 has, opens it in one click, and lets you move it to another drive: choose the new folder, and ClipPulse moves
 everything there the next time it starts. If the drive is nearly full, ClipPulse says so and stops taking new videos
@@ -292,7 +244,7 @@ queue tests against it, then removes it. It needs no keys and never touches real
 ## Using it responsibly
 
 Clip videos you made, or have permission to use. You are responsible for the rights to what you download, clip and
-post, and for following the terms of the sites you fetch from and post to.
+share or publish your clips elsewhere, and for following the terms of the sites you fetch from.
 
 ## Licence
 
