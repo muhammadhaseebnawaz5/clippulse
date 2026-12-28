@@ -81,6 +81,12 @@ with ctx.as_user(u.id), patch.object(ai.httpx, "post", side_effect=fake_post):
           (transcription_call[0].endswith("/audio/transcriptions"),
            dict(transcription_call[3])["model"], transcription_call[2].get("Authorization")),
           (True, "whisper-large-v3-turbo", "Bearer groq-test-secret"))
+    with ai.httpx.Client() as client:
+        multipart = client.build_request("POST", transcription_call[0], headers=transcription_call[2],
+                                         data=transcription_call[3], files=transcription_call[4])
+        body = b"".join(multipart.stream)
+    check("transcription fields encode with the audio multipart body",
+          b"whisper-large-v3-turbo" in body and b"audio.wav" in body)
 
     check("Gemini clip-audio review is enabled when Gemini is configured", jobs.can_listen(), True)
     brain.ask_ai("review the final clip", audio=(b"final clip audio", "audio/wav"))
@@ -106,6 +112,15 @@ except ai.AIError as e:
     check("provider errors redact API keys", "gemini-test-secret" not in str(e) and "<key>" in str(e))
 else:
     check("provider errors redact API keys", False)
+try:
+    ai._fail(Reply(404, {"error": "model not found"}), "llama-3.3-70b-versatile", "groq-test-secret")
+except ai.AIError as e:
+    check("provider errors retain the requested model", e.model, "llama-3.3-70b-versatile")
+    check("Groq errors name the Groq model, not Gemini's", "llama-3.3-70b-versatile" in ai.explain(e, "groq")
+          and "gemini-3.5-flash-lite" not in ai.explain(e, "groq"))
+else:
+    check("provider errors retain the requested model", False)
+    check("Groq errors name the Groq model, not Gemini's", False)
 
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
 import shutil  # noqa: E402

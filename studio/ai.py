@@ -363,10 +363,11 @@ def test_groq() -> dict:
 class AIError(RuntimeError):
     """A failed AI call. `wait` is how many seconds the service asked us to wait before trying again, when it
     said so (a Retry-After header, or Gemini's retryDelay)."""
-    def __init__(self, message, wait=None, daily=False):
+    def __init__(self, message, wait=None, daily=False, model=""):
         super().__init__(_redact(message))
         self.wait = wait
         self.daily = daily        # the limit is for the whole day, so waiting a minute won't help
+        self.model = model
 
 
 class Unreadable(AIError):
@@ -412,7 +413,8 @@ def explain(e, about: str = "") -> str:
     text, low = str(e), str(e).lower()
     who = ALIASES.get(about, about) if about else provider()      # the service being asked about
     service = PROVIDERS.get(who, ("The AI service",))[0]
-    name = getattr(e, "model", "") or (models() or ["?"])[0]
+    fallback_models = groq_current()["models"] if who == "groq" else models()
+    name = getattr(e, "model", "") or (fallback_models or ["?"])[0]
     m = re.match(r"HTTP (\d{3})\b", text)
     status = m.group(1) if m else ""
     if is_busy(e):
@@ -476,7 +478,7 @@ def _fail(r, model, secret=None):
         text = text.replace(secret, "<key>")
     limited = r.status_code in (429, 503)
     raise AIError(f"HTTP {r.status_code} {text}", wait=asked_wait(r) if limited else None,
-                  daily=limited and bool(re.search(r"PerDay|per day|daily", r.text or "", re.I)))
+                  daily=limited and bool(re.search(r"PerDay|per day|daily", r.text or "", re.I)), model=model)
 
 
 # ---------------------------------------------------------------- the schema, said in words for chat models
@@ -611,9 +613,9 @@ def groq_transcribe(audio: bytes, lang: str = "", timeout: float = 180, model: s
 
     def request():
         secret = groq_current()["key"]
-        fields = [("model", chosen), ("response_format", "verbose_json"), ("timestamp_granularities[]", "word")]
+        fields = {"model": chosen, "response_format": "verbose_json", "timestamp_granularities[]": "word"}
         if re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z]{2})?", lang or ""):
-            fields.append(("language", lang.split("-")[0]))
+            fields["language"] = lang.split("-")[0]
         for attempt in range(3):
             try:
                 response = httpx.post(

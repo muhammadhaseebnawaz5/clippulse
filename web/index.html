@@ -5261,6 +5261,16 @@ function hbars(rows) {
   return rows.length ? `<div class="hbar">${rows.map(r => `<div class="hbar-row"><div class="top"><span>${esc(r[0])}</span><span>${fmtK(r[1])} tokens · ${r[2]} call${r[2] === 1 ? "" : "s"}</span></div>
     <div class="track"><i style="width:${Math.max(2, r[1] / total * 100)}%"></i></div></div>`).join("")}</div>` : `<p class="help">Nothing yet.</p>`;
 }
+async function loadUsage() {
+  const box = $("#usage"); if (!box) return;
+  box.innerHTML = `<p class="help">Loading AI usage…</p>`;
+  try {
+    S.usage = await api("/api/usage");
+    if ($("#usage") === box) drawUsage();
+  } catch (e) {
+    if ($("#usage") === box) box.innerHTML = `<div class="card err">${esc(e.message)}</div>`;
+  }
+}
 function drawUsage() {
   const k = S.usage, box = $("#usage"); if (!k || !box) return;
   box.innerHTML = `${k.ready ? "" : `<div class="note">${ic("warn")}<span>${S.status.user?.is_admin ? "No AI key is set, so no clips can be made. Add your key above." : "The AI isn't set up on this server yet, so no clips can be made."}</span></div>`}
@@ -6038,7 +6048,7 @@ function drawClipDlg(full) {
   if (full) {
     // The clip editor keeps text and visual edits local to this clip.
     D.draft = {...(c.draft || {})}; D.when = "now"; D.view = Object.keys(D.draft).length ? "preview" : "video";
-    const cp = campOf(j);
+    const cr = S.creators.find(x => x.id === j.creator), cp = campOf(j);
     dlg.innerHTML = `<div class="ce2 ce3">
       <div class="ce2-l"><div class="ce2-box"><div id="stage" class="ce2-vid">${stage}</div></div></div>
       <div class="ce2-r">
